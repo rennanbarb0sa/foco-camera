@@ -36,8 +36,8 @@ object Fotos {
     }
 
     /** Salva como nova foto em JPEG 100 (a original nunca é sobrescrita). */
-    fun salvarJpeg(ctx: Context, bmp: Bitmap): Uri? {
-        val nome = "FOCO_EDIT_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    fun salvarJpeg(ctx: Context, bmp: Bitmap, prefixo: String = "FOCO_EDIT_"): Uri? {
+        val nome = prefixo +SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, nome)
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")

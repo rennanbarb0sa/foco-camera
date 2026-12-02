@@ -44,6 +44,35 @@ object Melhorias {
         return m.array
     }
 
+    /**
+     * Aplica os ajustes direto na foto, em faixas de 64 linhas.
+     * Não cria uma segunda cópia, então funciona até em fotos de 50 MP.
+     */
+    fun aplicarNoLugar(b: Bitmap, a: Ajustes) {
+        val m = matriz(a)
+        val w = b.width
+        val faixa = 64
+        val buf = IntArray(w * faixa)
+        var y = 0
+        while (y < b.height) {
+            val h = min(faixa, b.height - y)
+            b.getPixels(buf, 0, w, 0, y, w, h)
+            for (i in 0 until w * h) {
+                val c = buf[i]
+                val al = (c ushr 24) and 0xFF
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val bl = c and 0xFF
+                val nr = (m[0] * r + m[1] * g + m[2] * bl + m[3] * al + m[4]).toInt().coerceIn(0, 255)
+                val ng = (m[5] * r + m[6] * g + m[7] * bl + m[8] * al + m[9]).toInt().coerceIn(0, 255)
+                val nb = (m[10] * r + m[11] * g + m[12] * bl + m[13] * al + m[14]).toInt().coerceIn(0, 255)
+                buf[i] = (al shl 24) or (nr shl 16) or (ng shl 8) or nb
+            }
+            b.setPixels(buf, 0, w, 0, y, w, h)
+            y += h
+        }
+    }
+
     fun aplicar(origem: Bitmap, a: Ajustes): Bitmap {
         val saida = Bitmap.createBitmap(origem.width, origem.height, Bitmap.Config.ARGB_8888)
         val tinta = Paint(Paint.FILTER_BITMAP_FLAG).apply {
@@ -174,3 +203,6 @@ object Retoque {
         return Remendo(x0, y0, w, h, original)
     }
 }
+
+/** Um toque de retoque, em posição relativa (0–1) à foto. */
+data class PontoRetoque(val x: Float, val y: Float, val r: Float)

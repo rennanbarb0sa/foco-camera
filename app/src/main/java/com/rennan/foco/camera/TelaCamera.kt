@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.Size
 import android.view.OrientationEventListener
 import android.view.Surface
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
@@ -42,12 +43,12 @@ import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.FlashAuto
 import androidx.compose.material.icons.outlined.FlashOff
 import androidx.compose.material.icons.outlined.FlashOn
-import androidx.compose.material.icons.outlined.GridOff
-import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +61,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,7 +129,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     val densidade = LocalDensity.current
 
     val motor = remember { MotorCamera(ctx) }
-    val cena = remember { AnalisadorCena() }
+    val cena = remember { AnalisadorCena(ctx) }
     val sensores = rememberSensores()
     val visor = remember {
         PreviewView(ctx).apply {
@@ -136,26 +138,36 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         }
     }
 
+    var opcoes by remember { mutableStateOf(Opcoes.carregar(ctx)) }
+    var mostrarOpcoes by remember { mutableStateOf(false) }
     var pronto by remember { mutableStateOf(false) }
     var modo by remember { mutableStateOf(Modo.DIA) }
     var frontal by remember { mutableStateOf(false) }
     var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
-    var grade by remember { mutableStateOf(true) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var faixaZoom by remember { mutableStateOf(1f..1f) }
     var dicaModo by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var ocupado by remember { mutableStateOf(false) }
+    var contagem by remember { mutableStateOf<Int?>(null) }
     var ultima by remember { mutableStateOf<Uri?>(null) }
     var miniatura by remember { mutableStateOf<ImageBitmap?>(null) }
     var pontoFoco by remember { mutableStateOf<Offset?>(null) }
     var clarao by remember { mutableStateOf(false) }
+    var resolucaoReal by remember { mutableStateOf<String?>(null) }
+    val tempos = remember { LongArray(3) } // 0 foco manual · 1 foco no rosto · 2 disparo automático
 
     var limites by remember { mutableStateOf(ISOS to VELOCIDADES_NS) }
     var isoIdx by remember { mutableIntStateOf(4) }
     var tempoIdx by remember { mutableIntStateOf(4) }
 
     val leitura by cena.leitura.collectAsState()
+    val pessoas by cena.pessoas.collectAsState()
+
+    fun mudar(nova: Opcoes) {
+        opcoes = nova
+        nova.salvar(ctx)
+    }
 
     suspend fun carregarMiniatura(uri: Uri?) {
         miniatura = uri?.let {
@@ -165,6 +177,69 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         }
     }
 
+    // HDR automático: só quando a cena tem luz forte e sombra ao mesmo tempo.
+    val usarHdr = opcoes.hdr && !opcoes.altaResolucao && !frontal &&
+        (modo == Modo.DIA || modo == Modo.PRAIA || modo == Modo.SOL) &&
+        (leitura.estourado > 0.02f || leitura.escuro > 0.12f)
+
+    fun disparar(segundos: Int = opcoes.timer) {
+        if (ocupado || !pronto) return
+        ocupado = true
+        escopo.launch {
+            try {
+                for (s in segundos downTo 1) {
+                    contagem = s
+                    delay(1000)
+                }
+                contagem = null
+
+                // Disparo inteligente: espera a mão firmar.
+                val limite = if (modo == Modo.NOITE) 2500 else 1200
+                var esperado = 0
+                if (sensores.tremor > 0.12f) status = "Segure firme…"
+                while (sensores.tremor > 0.12f && esperado < limite) {
+                    delay(50)
+                    esperado += 50
+                }
+
+                clarao = true
+                var uri: Uri? = null
+                if (usarHdr) {
+                    status = "HDR · segure firme"
+                    val trio = motor.capturarTrioHdr()
+                    if (trio != null) {
+                        status = "Juntando HDR…"
+                        uri = withContext(Dispatchers.Default) {
+                            val final = Hdr.fundir(trio.first, trio.second, trio.third)
+                            trio.first.recycle()
+                            trio.third.recycle()
+                            if (final !== trio.second) trio.second.recycle()
+                            Fotos.salvarJpeg(ctx, final, "FOCO_HDR_").also { final.recycle() }
+                        }
+                    }
+                }
+                if (uri == null) {
+                    status = if (modo == Modo.NOITE || motor.extensaoAtiva) "Capturando…" else null
+                    uri = motor.fotografar()
+                }
+
+                if (uri != null) {
+                    ultima = uri
+                    carregarMiniatura(uri)
+                    status = null
+                } else {
+                    status = "Não foi possível salvar"
+                    delay(1500)
+                    status = null
+                }
+            } finally {
+                ocupado = false
+                contagem = null
+            }
+        }
+    }
+    val dispararAtual by rememberUpdatedState(newValue = { s: Int? -> if (s == null) disparar() else disparar(s) })
+
     // Liga o motor da câmera e busca a última foto.
     LaunchedEffect(Unit) {
         motor.iniciar()
@@ -173,20 +248,27 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         ultima = withContext(Dispatchers.IO) { Fotos.listar(ctx).firstOrNull() }
         carregarMiniatura(ultima)
     }
-    DisposableEffect(Unit) { onDispose { motor.encerrar() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            motor.encerrar()
+            cena.encerrar()
+        }
+    }
 
-    // Religa só quando troca de lente ou de extensão (Noite/Retrato).
-    LaunchedEffect(pronto, modo.extensao, frontal) {
+    // Religa quando troca de lente, de extensão (Noite/Retrato) ou de resolução.
+    LaunchedEffect(pronto, modo.extensao, frontal, opcoes.altaResolucao) {
         if (!pronto) return@LaunchedEffect
-        motor.vincular(dono, modo, frontal, cena)
+        motor.vincular(dono, modo, frontal, opcoes.altaResolucao, cena)
+        motor.captura.flashMode = flash
         faixaZoom = motor.faixaZoom()
         zoom = 1f
         limites = motor.limitesManuais()
         isoIdx = isoIdx.coerceIn(0, limites.first.lastIndex)
         tempoIdx = tempoIdx.coerceIn(0, limites.second.lastIndex)
+        delay(800)
+        resolucaoReal = motor.resolucaoFoto()?.let { "%.0f MP".format(it.width * it.height / 1_000_000f) }
     }
-    // Aplica os ajustes do modo e mostra a dica por 3 s.
-    LaunchedEffect(pronto, modo, frontal) {
+    LaunchedEffect(pronto, modo, frontal, opcoes.altaResolucao) {
         if (!pronto) return@LaunchedEffect
         motor.aplicarModo(modo)
         dicaModo = modo.dica
@@ -194,16 +276,45 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         dicaModo = null
     }
     LaunchedEffect(pronto, modo, isoIdx, tempoIdx) {
-        if (pronto && modo == Modo.PRO) {
-            motor.aplicarManual(limites.first[isoIdx], limites.second[tempoIdx])
-        }
+        if (pronto && modo == Modo.PRO) motor.aplicarManual(limites.first[isoIdx], limites.second[tempoIdx])
     }
     LaunchedEffect(zoom) { motor.zoom(zoom) }
     LaunchedEffect(flash) { motor.captura.flashMode = flash }
-    LaunchedEffect(pontoFoco) {
-        if (pontoFoco != null) { delay(1200); pontoFoco = null }
-    }
+    LaunchedEffect(pontoFoco) { if (pontoFoco != null) { delay(1200); pontoFoco = null } }
     LaunchedEffect(clarao) { if (clarao) { delay(120); clarao = false } }
+    LaunchedEffect(opcoes.palma) { cena.palmaAtiva = opcoes.palma }
+
+    // S Pen, volume e controles Bluetooth.
+    DisposableEffect(opcoes.teclas) {
+        Teclas.ativo = opcoes.teclas
+        onDispose { Teclas.ativo = false }
+    }
+    LaunchedEffect(Unit) { Teclas.disparos.collect { dispararAtual(null) } }
+
+    // Rosto em primeiro lugar: mede foco, luz e cor no maior rosto.
+    LaunchedEffect(pessoas.rosto) {
+        val r = pessoas.rosto ?: return@LaunchedEffect
+        val agora = System.currentTimeMillis()
+        if (modo != Modo.PRO && agora - tempos[0] > 4000 && agora - tempos[1] > 1500) {
+            tempos[1] = agora
+            motor.focarRosto(r)
+        }
+    }
+    // Disparo por gestos.
+    LaunchedEffect(pessoas.palma) {
+        val agora = System.currentTimeMillis()
+        if (opcoes.palma && pessoas.palma && !ocupado && agora - tempos[2] > 4000) {
+            tempos[2] = agora
+            dispararAtual(3)
+        }
+    }
+    LaunchedEffect(pessoas.sorrindo) {
+        val agora = System.currentTimeMillis()
+        if (opcoes.sorriso && pessoas.sorrindo && !ocupado && agora - tempos[2] > 4000) {
+            tempos[2] = agora
+            dispararAtual(0)
+        }
+    }
 
     // Gira a foto conforme o celular (retrato/paisagem).
     DisposableEffect(Unit) {
@@ -222,39 +333,16 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         onDispose { ouvinte.disable() }
     }
 
-    // Semáforo: verde = firme e nivelado; âmbar = tremendo um pouco; vermelho = tremendo muito.
     val corPonto = when {
         sensores.tremor > 0.5f -> VERMELHO
         sensores.tremor > 0.15f || (!sensores.deitado && abs(sensores.desvio) > 3f) -> AMBAR
         else -> VERDE
     }
     val sugestao = remember(leitura, modo) { sugerir(leitura, modo) }
-
-    fun disparar() {
-        if (ocupado) return
-        ocupado = true
-        escopo.launch {
-            // Disparo inteligente: espera a mão firmar (até 1,2 s; 2,5 s no modo noite).
-            val limite = if (modo == Modo.NOITE) 2500 else 1200
-            var esperado = 0
-            if (sensores.tremor > 0.12f) status = "Segure firme…"
-            while (sensores.tremor > 0.12f && esperado < limite) {
-                delay(50)
-                esperado += 50
-            }
-            status = if (modo == Modo.NOITE || motor.extensaoAtiva) "Capturando…" else null
-            clarao = true
-            motor.fotografar { uri ->
-                ocupado = false
-                status = null
-                if (uri != null) {
-                    ultima = uri
-                    escopo.launch { carregarMiniatura(uri) }
-                } else {
-                    status = "Não foi possível salvar"
-                }
-            }
-        }
+    val avisoPessoas = when {
+        pessoas.palma && opcoes.palma -> "Mão detectada"
+        pessoas.piscou -> "Alguém piscou"
+        else -> null
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -267,6 +355,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                 .pointerInput(Unit) {
                     detectTapGestures { p ->
                         motor.focar(visor, p.x, p.y)
+                        tempos[0] = System.currentTimeMillis()
                         pontoFoco = p
                     }
                 }
@@ -277,7 +366,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                 },
         )
 
-        if (grade) {
+        if (opcoes.grade) {
             Canvas(Modifier.fillMaxSize()) {
                 val cor = Color.White.copy(alpha = 0.35f)
                 for (i in 1..2) {
@@ -289,7 +378,6 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             }
         }
 
-        // Nível do horizonte.
         if (!sensores.deitado) {
             Box(
                 Modifier
@@ -311,7 +399,17 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             )
         }
 
-        // Barra superior: flash · semáforo · grade.
+        contagem?.let {
+            Text(
+                "$it",
+                color = Color.White,
+                fontSize = 96.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.align(Alignment.Center).padding(bottom = 80.dp),
+            )
+        }
+
+        // Barra superior: flash · semáforo (+HDR) · configurações.
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -335,16 +433,17 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     }
                     Icon(icone, contentDescription = "Flash", tint = Color.White)
                 }
-                Box(Modifier.size(9.dp).clip(CircleShape).background(corPonto))
-                IconButton(onClick = { grade = !grade }) {
-                    Icon(
-                        if (grade) Icons.Outlined.GridOn else Icons.Outlined.GridOff,
-                        contentDescription = "Grade",
-                        tint = Color.White,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(corPonto))
+                    if (usarHdr) {
+                        Text("HDR", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+                IconButton(onClick = { mostrarOpcoes = true }) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Configurações", tint = Color.White)
                 }
             }
-            val texto = status ?: dicaModo ?: sugestao?.texto
+            val texto = status ?: dicaModo ?: avisoPessoas ?: sugestao?.texto
             AnimatedVisibility(visible = texto != null, enter = fadeIn(), exit = fadeOut()) {
                 Text(
                     texto.orEmpty(),
@@ -353,7 +452,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(PILULA)
-                        .clickable(enabled = status == null && dicaModo == null && sugestao?.modo != null) {
+                        .clickable(enabled = status == null && dicaModo == null && avisoPessoas == null && sugestao?.modo != null) {
                             sugestao?.modo?.let { modo = it }
                         }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -428,11 +527,24 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
 
         if (clarao) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
     }
+
+    if (mostrarOpcoes) {
+        FolhaOpcoes(
+            opcoes = opcoes,
+            resolucaoReal = resolucaoReal,
+            mudar = { nova ->
+                if (nova.altaResolucao && !opcoes.altaResolucao) {
+                    Toast.makeText(ctx, "Usando a maior resolução que o aparelho libera", Toast.LENGTH_SHORT).show()
+                }
+                mudar(nova)
+            },
+            fechar = { mostrarOpcoes = false },
+        )
+    }
 }
 
 @Composable
 private fun BarraZoom(zoom: Float, faixa: ClosedFloatingPointRange<Float>, aoEscolher: (Float) -> Unit) {
-    // 0,6 só aparece se o aparelho expõe a ultra-angular (S24 Ultra expõe).
     val opcoes = listOf(0.6f, 1f, 3f, 5f).filter { it >= faixa.start - 0.05f && it <= faixa.endInclusive + 0.05f }
     if (opcoes.size < 2) return
     val ativa = opcoes.minBy { abs(it - zoom) }
@@ -475,18 +587,9 @@ private fun PainelPro(
 }
 
 @Composable
-private fun LinhaPro(
-    rotulo: String, valor: Int, maximo: Int, aoMudar: (Int) -> Unit,
-    cores: androidx.compose.material3.SliderColors,
-) {
+private fun LinhaPro(rotulo: String, valor: Int, maximo: Int, aoMudar: (Int) -> Unit, cores: SliderColors) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            rotulo,
-            color = Color.White,
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.width(72.dp),
-        )
+        Text(rotulo, color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(72.dp))
         Slider(
             value = valor.toFloat(),
             onValueChange = { aoMudar(it.roundToInt()) },

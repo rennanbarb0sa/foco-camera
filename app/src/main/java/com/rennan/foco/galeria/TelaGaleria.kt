@@ -85,11 +85,17 @@ fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) 
     var interfaceVisivel by remember { mutableStateOf(true) }
     var compartilhando by remember { mutableStateOf(false) }
     var confirmarApagar by remember { mutableStateOf(false) }
+    var ampliada by remember { mutableStateOf(false) }
     val atual = lista[pager.currentPage.coerceIn(0, lista.lastIndex)]
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { pagina ->
-            FotoInteira(lista[pagina], aoTocar = { interfaceVisivel = !interfaceVisivel })
+        // Com a foto ampliada, arrastar move a imagem em vez de trocar de foto.
+        HorizontalPager(state = pager, userScrollEnabled = !ampliada, modifier = Modifier.fillMaxSize()) { pagina ->
+            FotoZoom(
+                lista[pagina],
+                aoTocar = { interfaceVisivel = !interfaceVisivel },
+                aoAmpliar = { if (pagina == pager.currentPage) ampliada = it },
+            )
         }
 
         AnimatedVisibility(
@@ -164,18 +170,3 @@ private fun BotaoAcao(icone: ImageVector, descricao: String, aoTocar: () -> Unit
     }
 }
 
-@Composable
-private fun FotoInteira(uri: Uri, aoTocar: () -> Unit) {
-    val ctx = LocalContext.current
-    val imagem by produceState<ImageBitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) { Imagens.carregar(ctx, uri, 2560)?.asImageBitmap() }
-    }
-    Box(
-        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { aoTocar() } },
-        contentAlignment = Alignment.Center,
-    ) {
-        imagem?.let {
-            Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-        }
-    }
-}

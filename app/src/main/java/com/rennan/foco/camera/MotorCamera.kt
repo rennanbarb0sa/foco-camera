@@ -2,11 +2,14 @@ package com.rennan.foco.camera
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Range
+import android.util.Size
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -18,8 +21,13 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.UseCase
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -27,11 +35,15 @@ import androidx.concurrent.futures.await
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.rennan.foco.galeria.Fotos
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.roundToInt
 
 /** Concentra tudo o que fala com a câmera (CameraX + Camera2). */
@@ -40,23 +52,42 @@ class MotorCamera(private val context: Context) {
     private var provedor: ProcessCameraProvider? = null
     private var extensoes: ExtensionsManager? = null
     private val executorAnalise = Executors.newSingleThreadExecutor()
+    private val executorCaptura = Executors.newSingleThreadExecutor()
 
     var camera: Camera? = null
         private set
     var extensaoAtiva = false
         private set
+    var analiseLigada = false
+        private set
 
     val preview: Preview = Preview.Builder().build()
 
-    // Qualidade máxima: prioriza qualidade sobre velocidade e JPEG 100.
-    val captura: ImageCapture = ImageCapture.Builder()
-        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-        .setJpegQuality(100)
-        .build()
+    var captura: ImageCapture = criarCaptura(false)
+        private set
+    private var capturaAlta = false
 
-    private val analise: ImageAnalysis = ImageAnalysis.Builder()
+    val analise: ImageAnalysis = ImageAnalysis.Builder()
         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
         .build()
+
+    /** Qualidade máxima: prioriza qualidade sobre velocidade e JPEG 100. */
+    private fun criarCaptura(alta: Boolean): ImageCapture {
+        val construtor = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setJpegQuality(100)
+        if (alta) {
+            // Libera os tamanhos de alta resolução do sensor (50 MP no S24 Ultra, se a Samsung permitir).
+            construtor.setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                    .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
+                    .build(),
+            )
+        }
+        return construtor.build()
+    }
 
     suspend fun iniciar() {
         val p = ProcessCameraProvider.getInstance(context).await()
@@ -65,8 +96,19 @@ class MotorCamera(private val context: Context) {
     }
 
     /** Liga a câmera. Usa a extensão do fabricante (Noite/Retrato) quando o aparelho oferece. */
-    fun vincular(dono: LifecycleOwner, modo: Modo, frontal: Boolean, analisador: ImageAnalysis.Analyzer) {
+    fun vincular(
+        dono: LifecycleOwner,
+        modo: Modo,
+        frontal: Boolean,
+        altaResolucao: Boolean,
+        analisador: ImageAnalysis.Analyzer,
+    ) {
         val p = provedor ?: return
+        if (altaResolucao != capturaAlta) {
+            val flash = captura.flashMode
+            captura = criarCaptura(altaResolucao).also { it.flashMode = flash }
+            capturaAlta = altaResolucao
+        }
         val base = if (frontal) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         val ext = extensoes
         val modoExt = modo.extensao
@@ -79,9 +121,9 @@ class MotorCamera(private val context: Context) {
         }
 
         val casos = mutableListOf<UseCase>(preview, captura)
-        val analiseSuportada = !extensaoAtiva ||
+        analiseLigada = !extensaoAtiva ||
             (ext != null && modoExt != null && ext.isImageAnalysisSupported(base, modoExt))
-        if (analiseSuportada) {
+        if (analiseLigada) {
             analise.setAnalyzer(executorAnalise, analisador)
             casos += analise
         }
@@ -92,10 +134,16 @@ class MotorCamera(private val context: Context) {
         }.getOrElse {
             // Se a combinação falhar, volta para o modo simples.
             extensaoAtiva = false
+            analiseLigada = true
+            analise.setAnalyzer(executorAnalise, analisador)
             p.unbindAll()
-            p.bindToLifecycle(dono, base, preview, captura)
+            runCatching { p.bindToLifecycle(dono, base, preview, captura, analise) }
+                .getOrElse { analiseLigada = false; p.bindToLifecycle(dono, base, preview, captura) }
         }
     }
+
+    /** Resolução real que o sensor está entregando. */
+    fun resolucaoFoto(): Size? = captura.resolutionInfo?.resolution
 
     /** Aplica EV e balanço de branco do modo. */
     @OptIn(ExperimentalCamera2Interop::class)
@@ -110,13 +158,12 @@ class MotorCamera(private val context: Context) {
                 cam.cameraControl.setExposureCompensationIndex(indice)
             }
         }
-        if (extensaoAtiva) return // a extensão do fabricante cuida do resto
+        if (extensaoAtiva) return
 
         val opcoes = CaptureRequestOptions.Builder()
             .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
             .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, modo.balanco)
         if (modo == Modo.NOITE) {
-            // Sem extensão de noite: deixa a câmera usar exposições mais longas.
             opcoes.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(8, 30))
         }
         Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(opcoes.build())
@@ -149,10 +196,23 @@ class MotorCamera(private val context: Context) {
     fun focar(visor: PreviewView, x: Float, y: Float) {
         val cam = camera ?: return
         val ponto = visor.meteringPointFactory.createPoint(x, y)
-        val acao = FocusMeteringAction.Builder(ponto)
-            .setAutoCancelDuration(4, TimeUnit.SECONDS)
-            .build()
-        cam.cameraControl.startFocusAndMetering(acao)
+        cam.cameraControl.startFocusAndMetering(
+            FocusMeteringAction.Builder(ponto).setAutoCancelDuration(4, TimeUnit.SECONDS).build(),
+        )
+    }
+
+    /** Rosto em primeiro lugar: foco, luz e cor medidos no rosto. */
+    fun focarRosto(r: RostoAlvo) {
+        val cam = camera ?: return
+        if (!analiseLigada) return
+        val fabrica = SurfaceOrientedMeteringPointFactory(r.largura, r.altura, analise)
+        val ponto = fabrica.createPoint(r.x, r.y, 0.12f)
+        cam.cameraControl.startFocusAndMetering(
+            FocusMeteringAction.Builder(
+                ponto,
+                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB,
+            ).setAutoCancelDuration(3, TimeUnit.SECONDS).build(),
+        )
     }
 
     fun zoom(razao: Float) {
@@ -164,8 +224,8 @@ class MotorCamera(private val context: Context) {
         return z.minZoomRatio..z.maxZoomRatio
     }
 
-    /** Tira a foto e salva direto em Imagens/Foco. */
-    fun fotografar(aoTerminar: (Uri?) -> Unit) {
+    /** Tira a foto e salva direto em Imagens/Foco (arquivo original da câmera). */
+    suspend fun fotografar(): Uri? = suspendCancellableCoroutine { cont ->
         val nome = "FOCO_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, nome)
@@ -181,16 +241,83 @@ class MotorCamera(private val context: Context) {
             saida,
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(resultado: ImageCapture.OutputFileResults) =
-                    aoTerminar(resultado.savedUri)
+                override fun onImageSaved(resultado: ImageCapture.OutputFileResults) {
+                    if (cont.isActive) cont.resume(resultado.savedUri)
+                }
 
-                override fun onError(erro: ImageCaptureException) = aoTerminar(null)
+                override fun onError(erro: ImageCaptureException) {
+                    if (cont.isActive) cont.resume(null)
+                }
             },
         )
+    }
+
+    /** Captura para a memória (usada no HDR). */
+    private suspend fun capturarBitmap(): Bitmap = suspendCancellableCoroutine { cont ->
+        captura.takePicture(
+            executorCaptura,
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(imagem: ImageProxy) {
+                    try {
+                        val bruto = imagem.toBitmap()
+                        val b = girar(bruto, imagem.imageInfo.rotationDegrees)
+                        if (b !== bruto) bruto.recycle()
+                        if (cont.isActive) cont.resume(b)
+                    } catch (e: Throwable) {
+                        if (cont.isActive) cont.resumeWithException(e)
+                    } finally {
+                        imagem.close()
+                    }
+                }
+
+                override fun onError(erro: ImageCaptureException) {
+                    if (cont.isActive) cont.resumeWithException(erro)
+                }
+            },
+        )
+    }
+
+    /**
+     * HDR: três fotos (≈ −1,7 / 0 / +1,7 EV) que depois são fundidas.
+     * Devolve as três ou null se a câmera não permitir variar a exposição.
+     */
+    suspend fun capturarTrioHdr(): Triple<Bitmap, Bitmap, Bitmap>? {
+        val cam = camera ?: return null
+        val exp = cam.cameraInfo.exposureState
+        if (!exp.isExposureCompensationSupported) return null
+        val passo = exp.exposureCompensationStep.toFloat()
+        if (passo <= 0f) return null
+        val atual = exp.exposureCompensationIndex
+        val delta = (1.7f / passo).roundToInt().coerceAtLeast(1)
+        val faixa = exp.exposureCompensationRange
+        val indices = listOf(atual - delta, atual, atual + delta).map { it.coerceIn(faixa.lower, faixa.upper) }
+        val fotos = mutableListOf<Bitmap>()
+        try {
+            for (i in indices) {
+                runCatching { cam.cameraControl.setExposureCompensationIndex(i).await() }
+                delay(120)
+                fotos += capturarBitmap()
+            }
+        } catch (e: Throwable) {
+            fotos.forEach { it.recycle() }
+            return null
+        } finally {
+            runCatching { cam.cameraControl.setExposureCompensationIndex(atual) }
+        }
+        return Triple(fotos[0], fotos[1], fotos[2])
     }
 
     fun encerrar() {
         provedor?.unbindAll()
         executorAnalise.shutdown()
+        executorCaptura.shutdown()
+    }
+
+    companion object {
+        fun girar(b: Bitmap, graus: Int): Bitmap {
+            if (graus % 360 == 0) return b
+            val m = Matrix().apply { postRotate(graus.toFloat()) }
+            return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+        }
     }
 }

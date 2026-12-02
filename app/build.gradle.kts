@@ -12,8 +12,8 @@ android {
         applicationId = "com.rennan.foco"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {
@@ -33,7 +33,31 @@ android {
     buildFeatures {
         compose = true
     }
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+    androidResources {
+        noCompress += "task"
+    }
 }
+
+// Baixa o modelo de gestos (mão aberta) do Google na primeira compilação.
+val baixarModeloGestos by tasks.registering {
+    val destino = file("src/main/assets/gesture_recognizer.task")
+    outputs.file(destino)
+    doLast {
+        if (!destino.exists()) {
+            destino.parentFile.mkdirs()
+            val url = "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/gesture_recognizer.task"
+            java.net.URI(url).toURL().openStream().use { entrada ->
+                destino.outputStream().use { entrada.copyTo(it) }
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(baixarModeloGestos) }
 
 dependencies {
     val camerax = "1.4.1"
@@ -55,4 +79,9 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // Rosto, sorriso e olhos (roda no aparelho, sem internet)
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    // Mão aberta (roda no aparelho, sem internet)
+    implementation("com.google.mediapipe:tasks-vision:0.10.14")
 }

@@ -2,6 +2,7 @@ package com.rennan.foco
 
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -13,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import com.rennan.foco.camera.Teclas
 import com.rennan.foco.camera.TelaCamera
 import com.rennan.foco.editor.TelaEditor
 import com.rennan.foco.galeria.TelaGaleria
@@ -23,7 +25,30 @@ sealed interface Tela {
     data class Editor(val uri: Uri, val automatico: Boolean) : Tela
 }
 
+private val TECLAS_DISPARO = setOf(
+    KeyEvent.KEYCODE_VOLUME_UP,
+    KeyEvent.KEYCODE_VOLUME_DOWN,
+    KeyEvent.KEYCODE_CAMERA,
+    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+    KeyEvent.KEYCODE_MEDIA_PLAY,
+    KeyEvent.KEYCODE_HEADSETHOOK,
+    KeyEvent.KEYCODE_ENTER,
+    KeyEvent.KEYCODE_NUMPAD_ENTER,
+    KeyEvent.KEYCODE_DPAD_CENTER,
+)
+
 class MainActivity : ComponentActivity() {
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (Teclas.ativo && event.keyCode in TECLAS_DISPARO) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                Teclas.disparos.tryEmit(Unit)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

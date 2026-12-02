@@ -2,6 +2,18 @@
 
 App Android (Kotlin + Jetpack Compose + CameraX). Nome provisório: troque em `app/src/main/res/values/strings.xml`.
 
+## Novidades da v0.2
+
+- Zoom na foto aberta: pinça até 8x, arrastar para mover, toque duplo para 2,5x, com mini mapa
+- Disparo pela S Pen, botão de volume e controles Bluetooth
+- Timer (3 ou 10 s), palma da mão (conta 3 s) e disparo por sorriso
+- Rosto em primeiro lugar: foco, luz e cor medidos no rosto
+- Aviso de olhos fechados
+- HDR automático na praia, sol e dia com luz forte (3 fotos fundidas)
+- Resolução máxima (50 MP, se o aparelho liberar)
+- Editor salva em resolução cheia (até 50 MP)
+- Engrenagem no topo da câmera abre todas as configurações
+
 ## O que já faz (v0.1)
 
 **Câmera**
@@ -39,5 +51,7 @@ Abra a pasta no Android Studio, espere sincronizar e clique em Run com o celular
 ## Limites honestos
 
 - WhatsApp, Instagram etc. recomprimem a foto nos servidores deles. O Foco envia o original; no WhatsApp ative **HD** ou envie como **Documento** para 100%.
-- Fotos acima de 4096 px no lado maior (ex.: modo 50/200 MP) são reduzidas ao editar. Fotos de 12 MP (padrão) não perdem resolução.
+- O editor salva até 50 MP. Fotos de 200 MP são reduzidas para 50 MP ao editar.
+- O HDR usa a resolução padrão (desliga sozinho na resolução máxima).
+- O botão da S Pen depende da Samsung entregar o comando ao app; se não funcionar direto, configure a S Pen (Ações aéreas) para enviar "aumentar volume".
 - O modo Noite sem a extensão do fabricante não junta várias fotos (fica para uma próxima versão).

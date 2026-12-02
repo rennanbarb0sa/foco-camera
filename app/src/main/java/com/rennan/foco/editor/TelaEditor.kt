@@ -94,13 +94,15 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
     var controle by remember { mutableStateOf(Controle.LUZ) }
     var tamanhoPincel by remember { mutableFloatStateOf(0.03f) }
     val desfazer = remember { mutableStateListOf<Remendo>() }
+    // Retoques guardados em posição relativa, para refazer na foto em resolução cheia ao salvar.
+    val retoques = remember { mutableStateListOf<PontoRetoque>() }
     var comparando by remember { mutableStateOf(false) }
     var salvando by remember { mutableStateOf(false) }
     var area by remember { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(uri) {
         val b = withContext(Dispatchers.IO) {
-            Imagens.carregar(ctx, uri, 4096)?.let {
+            Imagens.carregar(ctx, uri, 2048)?.let {
                 if (it.isMutable && it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, true)
             }
         }
@@ -141,13 +143,31 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
             IconButton(
                 enabled = atual != null && !salvando,
                 onClick = {
-                    val b = foto ?: return@IconButton
+                    if (foto == null) return@IconButton
                     salvando = true
+                    val pontos = retoques.toList()
+                    val aj = ajustes
                     escopo.launch {
+                        // Salva a partir da foto ORIGINAL em resolução cheia (até 50 MP), não da prévia.
                         val novo = withContext(Dispatchers.IO) {
                             trava.withLock {
-                                val final = Melhorias.aplicar(b, ajustes)
-                                Fotos.salvarJpeg(ctx, final).also { final.recycle() }
+                                runCatching {
+                                    val cheia = Imagens.carregar(ctx, uri, 8192)?.let {
+                                        if (it.isMutable && it.config == Bitmap.Config.ARGB_8888) it
+                                        else it.copy(Bitmap.Config.ARGB_8888, true)
+                                    } ?: return@runCatching null
+                                    val menor = min(cheia.width, cheia.height)
+                                    pontos.forEach { p ->
+                                        Retoque.curar(
+                                            cheia,
+                                            (p.x * cheia.width).roundToInt(),
+                                            (p.y * cheia.height).roundToInt(),
+                                            (p.r * menor).roundToInt().coerceAtLeast(4),
+                                        )
+                                    }
+                                    Melhorias.aplicarNoLugar(cheia, aj)
+                                    Fotos.salvarJpeg(ctx, cheia).also { cheia.recycle() }
+                                }.getOrNull()
                             }
                         }
                         salvando = false
@@ -183,6 +203,13 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
                                 trava.withLock { Retoque.curar(b, bx, by, raio) }
                             }
                             desfazer.add(remendo)
+                            retoques.add(
+                                PontoRetoque(
+                                    bx / b.width.toFloat(),
+                                    by / b.height.toFloat(),
+                                    raio / min(b.width, b.height).toFloat(),
+                                ),
+                            )
                             if (desfazer.size > 30) desfazer.removeAt(0)
                             versao++
                         }
@@ -243,6 +270,7 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
                         onClick = {
                             val b = foto ?: return@IconButton
                             val ultimo = desfazer.removeAt(desfazer.lastIndex)
+                            if (retoques.isNotEmpty()) retoques.removeAt(retoques.lastIndex)
                             escopo.launch {
                                 trava.withLock { ultimo.restaurar(b) }
                                 versao++
