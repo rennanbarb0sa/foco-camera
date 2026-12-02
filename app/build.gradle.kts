@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -51,7 +53,7 @@ val baixarModeloGestos by tasks.registering {
         if (!destino.exists()) {
             destino.parentFile.mkdirs()
             val url = "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/gesture_recognizer.task"
-            java.net.URI(url).toURL().openStream().use { entrada ->
+            URI(url).toURL().openStream().use { entrada ->
                 destino.outputStream().use { entrada.copyTo(it) }
             }
         }
