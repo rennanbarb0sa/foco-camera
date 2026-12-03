@@ -25,15 +25,13 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.UseCase
-import androidx.camera.core.resolutionselector.AspectRatioStrategy
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.concurrent.futures.await
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.rennan.foco.Registro
 import com.rennan.foco.galeria.Fotos
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -63,31 +61,20 @@ class MotorCamera(private val context: Context) {
 
     val preview: Preview = Preview.Builder().build()
 
-    var captura: ImageCapture = criarCaptura(false)
-        private set
-    private var capturaAlta = false
+    // Qualidade máxima: prioriza qualidade sobre velocidade e JPEG 100.
+    val captura: ImageCapture = ImageCapture.Builder()
+        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        .setJpegQuality(100)
+        .build()
 
     val analise: ImageAnalysis = ImageAnalysis.Builder()
         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
         .build()
 
-    /** Qualidade máxima: prioriza qualidade sobre velocidade e JPEG 100. */
-    private fun criarCaptura(alta: Boolean): ImageCapture {
-        val construtor = ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-            .setJpegQuality(100)
-        if (alta) {
-            // Libera os tamanhos de alta resolução do sensor (50 MP no S24 Ultra, se a Samsung permitir).
-            construtor.setResolutionSelector(
-                ResolutionSelector.Builder()
-                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-                    .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
-                    .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
-                    .build(),
-            )
-        }
-        return construtor.build()
-    }
+    /** Último código de erro informado pela câmera (CameraState), para o relatório. */
+    @Volatile
+    var ultimoErro: Int? = null
+        private set
 
     suspend fun iniciar() {
         val p = ProcessCameraProvider.getInstance(context).await()
@@ -95,50 +82,62 @@ class MotorCamera(private val context: Context) {
         extensoes = runCatching { ExtensionsManager.getInstanceAsync(context, p).await() }.getOrNull()
     }
 
-    /** Liga a câmera. Usa a extensão do fabricante (Noite/Retrato) quando o aparelho oferece. */
+    /**
+     * Liga a câmera. Usa a extensão do fabricante (Noite/Retrato) quando permitido e disponível.
+     * [usarExtensao] e [usarAnalise] permitem religar num modo mais simples se a imagem não aparecer.
+     */
     fun vincular(
         dono: LifecycleOwner,
         modo: Modo,
         frontal: Boolean,
-        altaResolucao: Boolean,
         analisador: ImageAnalysis.Analyzer,
+        usarExtensao: Boolean = true,
+        usarAnalise: Boolean = true,
     ) {
         val p = provedor ?: return
-        if (altaResolucao != capturaAlta) {
-            val flash = captura.flashMode
-            captura = criarCaptura(altaResolucao).also { it.flashMode = flash }
-            capturaAlta = altaResolucao
-        }
         val base = if (frontal) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         val ext = extensoes
         val modoExt = modo.extensao
+        ultimoErro = null
 
         var seletor = base
         extensaoAtiva = false
-        if (modoExt != null && ext != null && ext.isExtensionAvailable(base, modoExt)) {
+        if (usarExtensao && modoExt != null && ext != null &&
+            runCatching { ext.isExtensionAvailable(base, modoExt) }.getOrDefault(false)
+        ) {
             seletor = ext.getExtensionEnabledCameraSelector(base, modoExt)
             extensaoAtiva = true
         }
 
         val casos = mutableListOf<UseCase>(preview, captura)
-        analiseLigada = !extensaoAtiva ||
-            (ext != null && modoExt != null && ext.isImageAnalysisSupported(base, modoExt))
+        analiseLigada = usarAnalise && (
+            !extensaoAtiva ||
+                (ext != null && modoExt != null && runCatching { ext.isImageAnalysisSupported(base, modoExt) }.getOrDefault(false))
+            )
         if (analiseLigada) {
             analise.setAnalyzer(executorAnalise, analisador)
             casos += analise
+        } else {
+            analise.clearAnalyzer()
         }
 
+        camera?.cameraInfo?.cameraState?.removeObservers(dono)
         p.unbindAll()
         camera = runCatching {
             p.bindToLifecycle(dono, seletor, *casos.toTypedArray())
-        }.getOrElse {
-            // Se a combinação falhar, volta para o modo simples.
+        }.getOrElse { erro ->
+            Registro.anotar("Falha ao ligar (${modo.nome}, extensão=$extensaoAtiva): ${erro.message}")
             extensaoAtiva = false
-            analiseLigada = true
-            analise.setAnalyzer(executorAnalise, analisador)
+            analiseLigada = false
+            analise.clearAnalyzer()
             p.unbindAll()
-            runCatching { p.bindToLifecycle(dono, base, preview, captura, analise) }
-                .getOrElse { analiseLigada = false; p.bindToLifecycle(dono, base, preview, captura) }
+            runCatching { p.bindToLifecycle(dono, base, preview, captura) }.getOrNull()
+        }
+        camera?.cameraInfo?.cameraState?.observe(dono) { estado ->
+            estado.error?.let {
+                ultimoErro = it.code
+                Registro.anotar("Câmera ${estado.type} com erro ${it.code} (${modo.nome}, extensão=$extensaoAtiva)")
+            }
         }
     }
 
@@ -164,9 +163,19 @@ class MotorCamera(private val context: Context) {
             .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
             .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, modo.balanco)
         if (modo == Modo.NOITE) {
-            opcoes.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(8, 30))
+            // Só usa uma faixa de quadros que o próprio sensor diz aceitar (senão a imagem some).
+            faixaNoite(cam)?.let { opcoes.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
         }
         Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(opcoes.build())
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun faixaNoite(cam: Camera): Range<Int>? {
+        val faixas = runCatching {
+            Camera2CameraInfo.from(cam.cameraInfo)
+                .getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+        }.getOrNull() ?: return null
+        return faixas.filter { it.upper <= 30 && it.lower < 15 }.minByOrNull { it.lower }
     }
 
     /** Modo Pro: ISO e tempo de exposição manuais. */
@@ -246,6 +255,7 @@ class MotorCamera(private val context: Context) {
                 }
 
                 override fun onError(erro: ImageCaptureException) {
+                    Registro.anotar("Falha ao fotografar: código ${erro.imageCaptureError} ${erro.message}")
                     if (cont.isActive) cont.resume(null)
                 }
             },
@@ -299,6 +309,7 @@ class MotorCamera(private val context: Context) {
                 fotos += capturarBitmap()
             }
         } catch (e: Throwable) {
+            Registro.anotar("Falha no HDR: ${e.message}")
             fotos.forEach { it.recycle() }
             return null
         } finally {

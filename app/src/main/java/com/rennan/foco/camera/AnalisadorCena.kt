@@ -70,7 +70,7 @@ class AnalisadorCena(private val ctx: Context) : ImageAnalysis.Analyzer {
                 ultimaLuz = agora
                 lerLuz(imagem)
             }
-            if ((rostosAtivos || palmaAtiva) && agora - ultimasPessoas >= 250) {
+            if ((rostosAtivos || palmaAtiva) && agora - ultimasPessoas >= 500) {
                 ultimasPessoas = agora
                 runCatching { lerPessoas(imagem) }
             }

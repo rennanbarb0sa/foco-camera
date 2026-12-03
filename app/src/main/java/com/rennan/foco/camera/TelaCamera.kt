@@ -9,6 +9,7 @@ import android.view.Surface
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageCapture
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rennan.foco.Registro
 import com.rennan.foco.galeria.Fotos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -155,6 +157,10 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     var pontoFoco by remember { mutableStateOf<Offset?>(null) }
     var clarao by remember { mutableStateOf(false) }
     var resolucaoReal by remember { mutableStateOf<String?>(null) }
+    var religando by remember { mutableStateOf(false) }
+    var aviso by remember { mutableStateOf<String?>(null) }
+    // Modo seguro: se o app fechou com erro da última vez, abre sem extensões da Samsung e sem análise.
+    val modoSeguro = remember { Registro.travouNaUltimaVez(ctx) }
     val tempos = remember { LongArray(3) } // 0 foco manual · 1 foco no rosto · 2 disparo automático
 
     var limites by remember { mutableStateOf(ISOS to VELOCIDADES_NS) }
@@ -178,7 +184,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     }
 
     // HDR automático: só quando a cena tem luz forte e sombra ao mesmo tempo.
-    val usarHdr = opcoes.hdr && !opcoes.altaResolucao && !frontal &&
+    val usarHdr = opcoes.hdr && !frontal &&
         (modo == Modo.DIA || modo == Modo.PRAIA || modo == Modo.SOL) &&
         (leitura.estourado > 0.02f || leitura.escuro > 0.12f)
 
@@ -255,26 +261,64 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         }
     }
 
-    // Religa quando troca de lente, de extensão (Noite/Retrato) ou de resolução.
-    LaunchedEffect(pronto, modo.extensao, frontal, opcoes.altaResolucao) {
+    // Religa quando troca de lente ou de extensão (Noite/Retrato), com vigia:
+    // se a imagem não aparecer em 2,5 s, religa num modo mais simples em vez de ficar preto.
+    LaunchedEffect(pronto, modo.extensao, frontal) {
         if (!pronto) return@LaunchedEffect
-        motor.vincular(dono, modo, frontal, opcoes.altaResolucao, cena)
-        motor.captura.flashMode = flash
-        faixaZoom = motor.faixaZoom()
-        zoom = 1f
-        limites = motor.limitesManuais()
-        isoIdx = isoIdx.coerceIn(0, limites.first.lastIndex)
-        tempoIdx = tempoIdx.coerceIn(0, limites.second.lastIndex)
-        delay(800)
-        resolucaoReal = motor.resolucaoFoto()?.let { "%.0f MP".format(it.width * it.height / 1_000_000f) }
+        religando = true
+        status = null
+        try {
+            val tentativas = buildList {
+                if (!modoSeguro) {
+                    add(true to true)   // extensão da Samsung + análise
+                    add(false to true)  // sem extensão
+                }
+                add(false to false)     // o mais simples possível
+            }
+            var ok = false
+            for ((i, t) in tentativas.withIndex()) {
+                motor.vincular(dono, modo, frontal, cena, usarExtensao = t.first, usarAnalise = t.second)
+                motor.captura.flashMode = flash
+                motor.aplicarModo(modo)
+                ok = esperarImagem(visor, motor, 2500)
+                if (ok) {
+                    if (i > 0) {
+                        Registro.anotar("Recuperado na tentativa ${i + 1} (${modo.nome})")
+                        aviso = if (!t.first && modo.extensao != null) {
+                            "${modo.nome.replaceFirstChar { it.uppercase() }} da Samsung indisponível · usando o do Foco"
+                        } else {
+                            "Câmera religada"
+                        }
+                    }
+                    break
+                }
+                Registro.anotar("Sem imagem: modo=${modo.nome} extensão=${t.first} análise=${t.second} erro=${motor.ultimoErro}")
+            }
+            if (!ok) status = "Câmera sem imagem (código ${motor.ultimoErro ?: 0}) · troque de modo"
+            faixaZoom = motor.faixaZoom()
+            zoom = 1f
+            limites = motor.limitesManuais()
+            isoIdx = isoIdx.coerceIn(0, limites.first.lastIndex)
+            tempoIdx = tempoIdx.coerceIn(0, limites.second.lastIndex)
+            resolucaoReal = motor.resolucaoFoto()?.let { "%.0f MP".format(it.width * it.height / 1_000_000f) }
+        } finally {
+            religando = false
+        }
     }
-    LaunchedEffect(pronto, modo, frontal, opcoes.altaResolucao) {
+    LaunchedEffect(pronto, modo, frontal) {
         if (!pronto) return@LaunchedEffect
         motor.aplicarModo(modo)
         dicaModo = modo.dica
         delay(3000)
         dicaModo = null
     }
+    LaunchedEffect(Unit) {
+        if (modoSeguro) {
+            cena.rostosAtivos = false
+            aviso = "Modo seguro · o app fechou com erro da última vez"
+        }
+    }
+    LaunchedEffect(aviso) { if (aviso != null) { delay(3500); aviso = null } }
     LaunchedEffect(pronto, modo, isoIdx, tempoIdx) {
         if (pronto && modo == Modo.PRO) motor.aplicarManual(limites.first[isoIdx], limites.second[tempoIdx])
     }
@@ -282,7 +326,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     LaunchedEffect(flash) { motor.captura.flashMode = flash }
     LaunchedEffect(pontoFoco) { if (pontoFoco != null) { delay(1200); pontoFoco = null } }
     LaunchedEffect(clarao) { if (clarao) { delay(120); clarao = false } }
-    LaunchedEffect(opcoes.palma) { cena.palmaAtiva = opcoes.palma }
+    LaunchedEffect(opcoes.palma) { cena.palmaAtiva = opcoes.palma && !modoSeguro }
 
     // S Pen, volume e controles Bluetooth.
     DisposableEffect(opcoes.teclas) {
@@ -443,7 +487,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Configurações", tint = Color.White)
                 }
             }
-            val texto = status ?: dicaModo ?: avisoPessoas ?: sugestao?.texto
+            val texto = status ?: aviso ?: dicaModo ?: avisoPessoas ?: sugestao?.texto
             AnimatedVisibility(visible = texto != null, enter = fadeIn(), exit = fadeOut()) {
                 Text(
                     texto.orEmpty(),
@@ -452,7 +496,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(PILULA)
-                        .clickable(enabled = status == null && dicaModo == null && avisoPessoas == null && sugestao?.modo != null) {
+                        .clickable(enabled = status == null && aviso == null && dicaModo == null && avisoPessoas == null && sugestao?.modo != null) {
                             sugestao?.modo?.let { modo = it }
                         }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -484,7 +528,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                         fontWeight = if (m == modo) FontWeight.Medium else FontWeight.Normal,
                         fontSize = 13.sp,
                         letterSpacing = 0.5.sp,
-                        modifier = Modifier.clickable { modo = m }.padding(4.dp),
+                        modifier = Modifier.clickable(enabled = !religando) { modo = m }.padding(4.dp),
                     )
                 }
             }
@@ -519,7 +563,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     Box(Modifier.size(58.dp).scale(escala).clip(CircleShape).background(Color.White))
                 }
 
-                IconButton(onClick = { frontal = !frontal }) {
+                IconButton(enabled = !religando, onClick = { frontal = !frontal }) {
                     Icon(Icons.Outlined.Cameraswitch, contentDescription = "Trocar câmera", tint = Color.White)
                 }
             }
@@ -532,12 +576,8 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         FolhaOpcoes(
             opcoes = opcoes,
             resolucaoReal = resolucaoReal,
-            mudar = { nova ->
-                if (nova.altaResolucao && !opcoes.altaResolucao) {
-                    Toast.makeText(ctx, "Usando a maior resolução que o aparelho libera", Toast.LENGTH_SHORT).show()
-                }
-                mudar(nova)
-            },
+            mudar = { mudar(it) },
+            enviarRelatorio = { Registro.enviar(ctx) },
             fechar = { mostrarOpcoes = false },
         )
     }
@@ -599,4 +639,18 @@ private fun LinhaPro(rotulo: String, valor: Int, maximo: Int, aoMudar: (Int) -> 
             modifier = Modifier.weight(1f),
         )
     }
+}
+
+/** Espera o visor realmente mostrar imagem com a câmera aberta (até [limiteMs]). */
+private suspend fun esperarImagem(visor: PreviewView, motor: MotorCamera, limiteMs: Long): Boolean {
+    delay(400) // dá tempo de o estado antigo ("transmitindo") ser trocado após religar
+    fun pronta() = visor.previewStreamState.value == PreviewView.StreamState.STREAMING &&
+        motor.camera?.cameraInfo?.cameraState?.value?.type == CameraState.Type.OPEN
+    var esperado = 400L
+    while (esperado < limiteMs) {
+        if (pronta()) return true
+        delay(100)
+        esperado += 100
+    }
+    return pronta()
 }

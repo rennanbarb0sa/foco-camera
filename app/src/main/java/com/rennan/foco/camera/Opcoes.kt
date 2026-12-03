@@ -10,7 +10,6 @@ data class Opcoes(
     val teclas: Boolean = true,
     val timer: Int = 0,
     val grade: Boolean = true,
-    val altaResolucao: Boolean = false,
     val hdr: Boolean = true,
 ) {
     fun salvar(ctx: Context) {
@@ -20,7 +19,6 @@ data class Opcoes(
             .putBoolean("teclas", teclas)
             .putInt("timer", timer)
             .putBoolean("grade", grade)
-            .putBoolean("altaResolucao", altaResolucao)
             .putBoolean("hdr", hdr)
             .apply()
     }
@@ -36,7 +34,6 @@ data class Opcoes(
                 teclas = sp.getBoolean("teclas", true),
                 timer = sp.getInt("timer", 0),
                 grade = sp.getBoolean("grade", true),
-                altaResolucao = sp.getBoolean("altaResolucao", false),
                 hdr = sp.getBoolean("hdr", true),
             )
         }

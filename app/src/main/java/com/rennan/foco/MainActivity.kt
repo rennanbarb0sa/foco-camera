@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Registro.iniciar(this)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(

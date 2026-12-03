@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BackHand
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Grid3x3
 import androidx.compose.material.icons.outlined.HdrOn
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rennan.foco.BuildConfig
 
 private val CINZA = Color(0xFF8E8E93)
 private val FUNDO = Color(0xFF1C1C1E)
@@ -44,7 +46,13 @@ private val CHIP = Color(0xFF2C2C2E)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FolhaOpcoes(opcoes: Opcoes, resolucaoReal: String?, mudar: (Opcoes) -> Unit, fechar: () -> Unit) {
+fun FolhaOpcoes(
+    opcoes: Opcoes,
+    resolucaoReal: String?,
+    mudar: (Opcoes) -> Unit,
+    enviarRelatorio: () -> Unit,
+    fechar: () -> Unit,
+) {
     ModalBottomSheet(onDismissRequest = fechar, containerColor = FUNDO) {
         Column(
             Modifier
@@ -69,20 +77,37 @@ fun FolhaOpcoes(opcoes: Opcoes, resolucaoReal: String?, mudar: (Opcoes) -> Unit,
 
             Spacer(Modifier.height(16.dp))
             Titulo("Qualidade")
-            LinhaEscolha(
-                Icons.Outlined.HighQuality, "Resolução",
-                listOf("padrão" to 0, "máxima" to 1),
-                if (opcoes.altaResolucao) 1 else 0,
-                detalhe = resolucaoReal?.let { "Agora: $it" },
-            ) { mudar(opcoes.copy(altaResolucao = it == 1)) }
-            LinhaChave(
-                Icons.Outlined.HdrOn, "HDR automático",
-                if (opcoes.altaResolucao) "Desligado na resolução máxima" else "Praia, sol e dia com luz forte",
-                opcoes.hdr,
-            ) { mudar(opcoes.copy(hdr = it)) }
+            LinhaInfo(
+                Icons.Outlined.HighQuality,
+                "Resolução: ${resolucaoReal ?: "12 MP"}",
+                "Máximo que a Samsung libera para outros apps de câmera",
+            )
+            LinhaChave(Icons.Outlined.HdrOn, "HDR automático", "Praia, sol e dia com luz forte", opcoes.hdr) {
+                mudar(opcoes.copy(hdr = it))
+            }
             LinhaChave(Icons.Outlined.Grid3x3, "Grade", "Linhas de enquadramento", opcoes.grade) {
                 mudar(opcoes.copy(grade = it))
             }
+
+            Spacer(Modifier.height(16.dp))
+            Titulo("Ajuda")
+            Row(
+                Modifier.fillMaxWidth().clickable { enviarRelatorio() }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.BugReport, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Enviar relatório", color = Color.White, fontSize = 15.sp)
+                    Text("Manda o registro de erros pelo WhatsApp ou e-mail", color = CINZA, fontSize = 12.sp)
+                }
+            }
+            Text(
+                "Foco ${BuildConfig.VERSION_NAME}",
+                color = CINZA,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
 }
@@ -148,6 +173,18 @@ private fun LinhaEscolha(
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LinhaInfo(icone: ImageVector, nome: String, detalhe: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icone, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(nome, color = Color.White, fontSize = 15.sp)
+            Text(detalhe, color = CINZA, fontSize = 12.sp)
         }
     }
 }
