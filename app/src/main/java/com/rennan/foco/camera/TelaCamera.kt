@@ -161,6 +161,9 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     var clarao by remember { mutableStateOf(false) }
     var resolucaoReal by remember { mutableStateOf<String?>(null) }
     var religando by remember { mutableStateOf(false) }
+    // Quanto girar a contagem e os avisos para ficarem de pé com o celular deitado.
+    var giroAlvo by remember { mutableFloatStateOf(0f) }
+    val giro by animateFloatAsState(giroAlvo, label = "giro")
     var novaVersao by remember { mutableStateOf<VersaoNova?>(null) }
     var mostrarAtualizacao by remember { mutableStateOf(false) }
     var aviso by remember { mutableStateOf<String?>(null) }
@@ -268,17 +271,26 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
 
     // Religa quando troca de lente ou de extensão (Noite/Retrato), com vigia:
     // se a imagem não aparecer em 2,5 s, religa num modo mais simples em vez de ficar preto.
-    LaunchedEffect(pronto, modo.extensao, frontal) {
+    val gestosLigados = (opcoes.palma || opcoes.sorriso) && !modoSeguro
+    LaunchedEffect(pronto, modo.extensao, frontal, gestosLigados) {
         if (!pronto) return@LaunchedEffect
         religando = true
         status = null
         try {
+            // Com palma/sorriso ligados, só usa o modo da Samsung se ele permitir a análise ao mesmo tempo;
+            // senão usa o modo do próprio Foco, para os gestos funcionarem em todos os modos.
+            val extensaoBloqueiaGestos = gestosLigados && modo.extensao != null &&
+                !motor.extensaoPermiteAnalise(modo, frontal)
+            if (extensaoBloqueiaGestos) {
+                aviso = "Gestos ligados · usando ${modo.nome} do Foco"
+                Registro.anotar("Extensão ${modo.nome} sem análise: usando o modo do Foco por causa dos gestos")
+            }
             val tentativas = buildList {
                 if (!modoSeguro) {
-                    add(true to true)   // extensão da Samsung + análise
-                    add(false to true)  // sem extensão
+                    if (!extensaoBloqueiaGestos) add(true to true) // extensão da Samsung + análise
+                    add(false to true)                             // sem extensão
                 }
-                add(false to false)     // o mais simples possível
+                add(false to false)                                // o mais simples possível
             }
             var ok = false
             for ((i, t) in tentativas.withIndex()) {
@@ -289,7 +301,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                 if (ok) {
                     if (i > 0) {
                         Registro.anotar("Recuperado na tentativa ${i + 1} (${modo.nome})")
-                        aviso = if (!t.first && modo.extensao != null) {
+                        aviso = if (!t.first && modo.extensao != null && !extensaoBloqueiaGestos) {
                             "${modo.nome.replaceFirstChar { it.uppercase() }} da Samsung indisponível · usando o do Foco"
                         } else {
                             "Câmera religada"
@@ -375,11 +387,20 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         val ouvinte = object : OrientationEventListener(ctx) {
             override fun onOrientationChanged(graus: Int) {
                 if (graus == ORIENTATION_UNKNOWN) return
-                motor.captura.targetRotation = when (graus) {
+                val rotacao = when (graus) {
                     in 45..134 -> Surface.ROTATION_270
                     in 135..224 -> Surface.ROTATION_180
                     in 225..314 -> Surface.ROTATION_90
                     else -> Surface.ROTATION_0
+                }
+                // Foto e análise (rosto/mão) acompanham o giro: assim o rosto chega "de pé" ao detector.
+                motor.captura.targetRotation = rotacao
+                motor.analise.targetRotation = rotacao
+                giroAlvo = when (rotacao) {
+                    Surface.ROTATION_270 -> -90f
+                    Surface.ROTATION_180 -> 180f
+                    Surface.ROTATION_90 -> 90f
+                    else -> 0f
                 }
             }
         }
@@ -459,7 +480,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                 color = Color.White,
                 fontSize = 96.sp,
                 fontWeight = FontWeight.Medium,
-                modifier = Modifier.align(Alignment.Center).padding(bottom = 80.dp),
+                modifier = Modifier.align(Alignment.Center).padding(bottom = 80.dp).rotate(giro),
             )
         }
 
@@ -504,6 +525,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     color = Color.White,
                     fontSize = 12.sp,
                     modifier = Modifier
+                        .rotate(giro)
                         .clip(RoundedCornerShape(50))
                         .background(PILULA)
                         .clickable(enabled = status == null && aviso == null && dicaModo == null && avisoPessoas == null && sugestao?.modo != null) {

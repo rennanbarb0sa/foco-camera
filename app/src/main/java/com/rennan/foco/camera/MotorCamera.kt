@@ -141,6 +141,16 @@ class MotorCamera(private val context: Context) {
         }
     }
 
+    /** true se o modo da Samsung existe e deixa a análise (rosto/mão) rodar junto. */
+    fun extensaoPermiteAnalise(modo: Modo, frontal: Boolean): Boolean {
+        val ext = extensoes ?: return false
+        val modoExt = modo.extensao ?: return false
+        val base = if (frontal) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        return runCatching {
+            ext.isExtensionAvailable(base, modoExt) && ext.isImageAnalysisSupported(base, modoExt)
+        }.getOrDefault(false)
+    }
+
     /** Resolução real que o sensor está entregando. */
     fun resolucaoFoto(): Size? = captura.resolutionInfo?.resolution
 
