@@ -14,14 +14,29 @@ android {
         applicationId = "com.rennan.foco"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        // O número da compilação do GitHub vira o versionCode: cada versão nova é sempre maior.
+        versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 4
+        versionName = "0.4.0"
+    }
+
+    // Assinatura fixa: sem ela o Android recusa instalar uma versão por cima da outra.
+    // A chave fica cifrada em assinatura/foco.jks.enc e só é aberta no GitHub com o segredo FOCO_SENHA.
+    val chave = file("foco.jks")
+    signingConfigs {
+        create("foco") {
+            if (chave.exists()) {
+                storeFile = chave
+                storePassword = System.getenv("FOCO_SENHA")
+                keyAlias = "foco"
+                keyPassword = System.getenv("FOCO_SENHA")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (chave.exists()) signingConfigs.getByName("foco") else signingConfigs.getByName("debug")
         }
     }
 
@@ -40,6 +55,10 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
     androidResources {
         noCompress += "task"

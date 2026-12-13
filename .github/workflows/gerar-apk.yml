@@ -11,6 +11,8 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    env:
+      FOCO_SENHA: ${{ secrets.FOCO_SENHA }}
     steps:
       - uses: actions/checkout@v4
 
@@ -23,14 +25,23 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      # Abre a chave de assinatura fixa (sem ela, uma versão não instala por cima da outra).
+      - name: Preparar assinatura
+        run: |
+          if [ -z "$FOCO_SENHA" ]; then
+            echo "::error::Falta o segredo FOCO_SENHA em Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -in assinatura/foco.jks.enc -out app/foco.jks -pass env:FOCO_SENHA
+
       - name: Compilar
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace
 
       - name: Nomear o APK com a versão
         run: |
           VERSAO=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
           echo "VERSAO=$VERSAO" >> "$GITHUB_ENV"
-          cp app/build/outputs/apk/debug/app-debug.apk "Foco-$VERSAO.apk"
+          cp app/build/outputs/apk/release/app-release.apk "Foco-$VERSAO.apk"
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
@@ -38,11 +49,12 @@ jobs:
           name: Foco-apk
           path: Foco-*.apk
 
-      # Cada versão fica salva em Releases: link direto, sem login, e dá para voltar para uma anterior.
+      # Cada versão fica salva em Releases; o app procura a mais nova aqui para se atualizar.
       - name: Publicar em Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSAO }}-build${{ github.run_number }}
           name: Foco ${{ env.VERSAO }} (build ${{ github.run_number }})
+          body_path: NOVIDADES.md
           files: Foco-*.apk
           make_latest: true

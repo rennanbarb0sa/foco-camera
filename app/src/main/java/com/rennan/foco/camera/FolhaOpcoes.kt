@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Grid3x3
 import androidx.compose.material.icons.outlined.HdrOn
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.SentimentSatisfied
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -51,6 +52,7 @@ fun FolhaOpcoes(
     resolucaoReal: String?,
     mudar: (Opcoes) -> Unit,
     enviarRelatorio: () -> Unit,
+    procurarAtualizacao: () -> Unit,
     fechar: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = fechar, containerColor = FUNDO) {
@@ -100,6 +102,17 @@ fun FolhaOpcoes(
                 Column(Modifier.weight(1f)) {
                     Text("Enviar relatório", color = Color.White, fontSize = 15.sp)
                     Text("Manda o registro de erros pelo WhatsApp ou e-mail", color = CINZA, fontSize = 12.sp)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().clickable { procurarAtualizacao() }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Procurar atualização", color = Color.White, fontSize = 15.sp)
+                    Text("Baixa e instala a versão nova pelo próprio app", color = CINZA, fontSize = 12.sp)
                 }
             }
             Text(

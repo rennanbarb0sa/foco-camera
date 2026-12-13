@@ -85,7 +85,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rennan.foco.Atualizador
+import com.rennan.foco.FolhaAtualizacao
 import com.rennan.foco.Registro
+import com.rennan.foco.VersaoNova
 import com.rennan.foco.galeria.Fotos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -158,6 +161,8 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     var clarao by remember { mutableStateOf(false) }
     var resolucaoReal by remember { mutableStateOf<String?>(null) }
     var religando by remember { mutableStateOf(false) }
+    var novaVersao by remember { mutableStateOf<VersaoNova?>(null) }
+    var mostrarAtualizacao by remember { mutableStateOf(false) }
     var aviso by remember { mutableStateOf<String?>(null) }
     // Modo seguro: se o app fechou com erro da última vez, abre sem extensões da Samsung e sem análise.
     val modoSeguro = remember { Registro.travouNaUltimaVez(ctx) }
@@ -317,6 +322,11 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             cena.rostosAtivos = false
             aviso = "Modo seguro · o app fechou com erro da última vez"
         }
+    }
+    // Procura versão nova do Foco uma vez ao abrir (não atrapalha a câmera).
+    LaunchedEffect(Unit) {
+        delay(2000)
+        novaVersao = Atualizador.verificar()
     }
     LaunchedEffect(aviso) { if (aviso != null) { delay(3500); aviso = null } }
     LaunchedEffect(pronto, modo, isoIdx, tempoIdx) {
@@ -504,6 +514,22 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             }
         }
 
+        novaVersao?.let { v ->
+            Text(
+                "Foco ${v.nome} disponível · toque",
+                color = Color.White,
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 92.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(PILULA)
+                    .clickable { mostrarAtualizacao = true }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+        }
+
         // Parte de baixo: Pro · zoom · modos · disparo.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp),
@@ -572,12 +598,29 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         if (clarao) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
     }
 
+    val versaoParaInstalar = novaVersao
+    if (mostrarAtualizacao && versaoParaInstalar != null) {
+        FolhaAtualizacao(versao = versaoParaInstalar, fechar = { mostrarAtualizacao = false })
+    }
+
     if (mostrarOpcoes) {
         FolhaOpcoes(
             opcoes = opcoes,
             resolucaoReal = resolucaoReal,
             mudar = { mudar(it) },
             enviarRelatorio = { Registro.enviar(ctx) },
+            procurarAtualizacao = {
+                escopo.launch {
+                    val v = Atualizador.verificar()
+                    if (v != null) {
+                        novaVersao = v
+                        mostrarOpcoes = false
+                        mostrarAtualizacao = true
+                    } else {
+                        Toast.makeText(ctx, "Você já está na versão mais recente", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
             fechar = { mostrarOpcoes = false },
         )
     }
