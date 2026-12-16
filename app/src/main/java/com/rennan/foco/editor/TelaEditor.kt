@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rennan.foco.galeria.Fotos
 import com.rennan.foco.galeria.Imagens
+import com.rennan.foco.galeria.Metadados
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -166,7 +167,9 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
                                         )
                                     }
                                     Melhorias.aplicarNoLugar(cheia, aj)
-                                    Fotos.salvarJpeg(ctx, cheia).also { cheia.recycle() }
+                                    // Mantém data, câmera e local da original na cópia editada.
+                                    val dados = Metadados.daFoto(ctx, uri)
+                                    Fotos.salvarJpeg(ctx, cheia, dados = dados).also { cheia.recycle() }
                                 }.getOrNull()
                             }
                         }

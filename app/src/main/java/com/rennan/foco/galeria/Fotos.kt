@@ -18,14 +18,15 @@ import kotlin.math.max
 object Fotos {
     const val PASTA = "Pictures/Foco"
 
-    fun listar(ctx: Context): List<Uri> {
+    /** Fotos do Foco, ou todas as do celular ([todas], precisa da permissão de fotos). */
+    fun listar(ctx: Context, todas: Boolean = false): List<Uri> {
         val lista = mutableListOf<Uri>()
         ctx.contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.Images.Media._ID),
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
-            arrayOf("$PASTA%"),
-            "${MediaStore.MediaColumns.DATE_ADDED} DESC",
+            if (todas) null else "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+            if (todas) null else arrayOf("$PASTA%"),
+            "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.MediaColumns.DATE_ADDED} DESC",
         )?.use { c ->
             val col = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
             while (c.moveToNext()) {
@@ -36,13 +37,14 @@ object Fotos {
     }
 
     /** Salva como nova foto em JPEG 100 (a original nunca é sobrescrita). */
-    fun salvarJpeg(ctx: Context, bmp: Bitmap, prefixo: String = "FOCO_EDIT_"): Uri? {
+    fun salvarJpeg(ctx: Context, bmp: Bitmap, prefixo: String = "FOCO_EDIT_", dados: Metadados? = null): Uri? {
         val nome = prefixo +SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, nome)
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
             put(MediaStore.MediaColumns.RELATIVE_PATH, PASTA)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
+            dados?.dataTomada?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
         }
         val cr = ctx.contentResolver
         val uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, valores) ?: return null
@@ -53,12 +55,19 @@ object Fotos {
             cr.delete(uri, null, null)
             return null
         }
+        dados?.gravar(ctx, uri)
         cr.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         return uri
     }
 
+    /** Apaga direto as fotos do Foco. Fotos de outros apps precisam de confirmação do Android (veja pedidoParaApagar). */
     fun apagar(ctx: Context, uri: Uri): Boolean =
         runCatching { ctx.contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false)
+
+    /** Pedido do sistema ("Permitir que o Foco mova esta foto para a lixeira?") para fotos de outros apps. */
+    fun pedidoParaApagar(ctx: Context, uri: Uri): android.app.PendingIntent? =
+        if (android.os.Build.VERSION.SDK_INT < 30) null
+        else runCatching { MediaStore.createTrashRequest(ctx.contentResolver, listOf(uri), true) }.getOrNull()
 }
 
 object Imagens {

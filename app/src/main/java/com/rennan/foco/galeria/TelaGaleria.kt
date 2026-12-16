@@ -1,6 +1,18 @@
 package com.rennan.foco.galeria
 
 import android.net.Uri
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -56,30 +68,100 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Permissão para ver todas as fotos do celular (muda conforme a versão do Android). */
+private fun permissoesFotos(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+    )
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+private fun temPermissaoFotos(ctx: android.content.Context): Boolean = permissoesFotos().any {
+    ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED
+}
+
 @Composable
 fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) {
     val ctx = LocalContext.current
+    var todas by remember { mutableStateOf(false) }
     var fotos by remember { mutableStateOf<List<Uri>?>(null) }
-    LaunchedEffect(Unit) { fotos = withContext(Dispatchers.IO) { Fotos.listar(ctx) } }
+    LaunchedEffect(todas) { fotos = withContext(Dispatchers.IO) { Fotos.listar(ctx, todas) } }
+
+    val pedirPermissao = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.any { it }) todas = true
+        else Toast.makeText(ctx, "Sem permissão, só as fotos do Foco aparecem", Toast.LENGTH_SHORT).show()
+    }
+    fun escolher(verTodas: Boolean) {
+        if (!verTodas) todas = false
+        else if (temPermissaoFotos(ctx)) todas = true
+        else pedirPermissao.launch(permissoesFotos())
+    }
+
+    var apagando by remember { mutableStateOf<Uri?>(null) }
+    val confirmarNoSistema = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val uri = apagando
+        if (r.resultCode == Activity.RESULT_OK && uri != null) {
+            val restantes = fotos.orEmpty() - uri
+            if (restantes.isEmpty() && !todas) voltar() else fotos = restantes
+        }
+        apagando = null
+    }
 
     val lista = fotos
-    if (lista == null) {
-        Box(Modifier.fillMaxSize().background(Color.Black))
-        return
-    }
-    if (lista.isEmpty()) {
-        Column(
-            Modifier.fillMaxSize().background(Color.Black),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("Suas fotos aparecem aqui", color = Color.White)
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = voltar) { Text("Voltar para a câmera") }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        when {
+            lista == null -> Unit
+            lista.isEmpty() -> Column(
+                Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(if (todas) "Nenhuma foto no celular" else "Suas fotos aparecem aqui", color = Color.White)
+                Spacer(Modifier.height(12.dp))
+                TextButton(onClick = voltar) { Text("Voltar para a câmera") }
+            }
+            else -> key(todas) {
+                ConteudoGaleria(
+                    lista = lista,
+                    foco = foco,
+                    voltar = voltar,
+                    editar = editar,
+                    todas = todas,
+                    escolher = ::escolher,
+                    removida = { uri ->
+                        val restantes = lista - uri
+                        if (restantes.isEmpty() && !todas) voltar() else fotos = restantes
+                    },
+                    pedirConfirmacaoSistema = { uri, pedido ->
+                        apagando = uri
+                        confirmarNoSistema.launch(IntentSenderRequest.Builder(pedido.intentSender).build())
+                    },
+                )
+            }
         }
-        return
+        if (lista != null && lista.isEmpty()) {
+            SeletorFotos(
+                todas = todas,
+                aoEscolher = ::escolher,
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
+            )
+        }
     }
+}
 
+@Composable
+private fun ConteudoGaleria(
+    lista: List<Uri>,
+    foco: Uri?,
+    voltar: () -> Unit,
+    editar: (Uri, Boolean) -> Unit,
+    todas: Boolean,
+    escolher: (Boolean) -> Unit,
+    removida: (Uri) -> Unit,
+    pedirConfirmacaoSistema: (Uri, android.app.PendingIntent) -> Unit,
+) {
+    val ctx = LocalContext.current
     val pager = rememberPagerState(initialPage = lista.indexOf(foco).coerceAtLeast(0)) { lista.size }
     var favoritos by remember { mutableStateOf(Favoritos.todos(ctx)) }
     var interfaceVisivel by remember { mutableStateOf(true) }
@@ -88,7 +170,7 @@ fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) 
     var ampliada by remember { mutableStateOf(false) }
     val atual = lista[pager.currentPage.coerceIn(0, lista.lastIndex)]
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize()) {
         // Com a foto ampliada, arrastar move a imagem em vez de trocar de foto.
         HorizontalPager(state = pager, userScrollEnabled = !ampliada, modifier = Modifier.fillMaxSize()) { pagina ->
             FotoZoom(
@@ -99,12 +181,15 @@ fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) 
         }
 
         AnimatedVisibility(
-            visible = interfaceVisivel,
+            visible = interfaceVisivel && !ampliada,
             enter = fadeIn(), exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp),
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(8.dp),
         ) {
-            IconButton(onClick = voltar) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar", tint = Color.White)
+            Box(Modifier.fillMaxWidth()) {
+                IconButton(onClick = voltar, modifier = Modifier.align(Alignment.CenterStart)) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar", tint = Color.White)
+                }
+                SeletorFotos(todas = todas, aoEscolher = escolher, modifier = Modifier.align(Alignment.Center))
             }
         }
 
@@ -146,20 +231,47 @@ fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) 
         AlertDialog(
             onDismissRequest = { confirmarApagar = false },
             title = { Text("Apagar esta foto?") },
-            text = { Text("Ela sai do celular e não pode ser recuperada pelo Foco.") },
+            text = { Text("Ela sai do celular. Fotos de outros apps vão para a lixeira da Galeria.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmarApagar = false
                     if (Fotos.apagar(ctx, atual)) {
-                        val restantes = lista - atual
-                        if (restantes.isEmpty()) voltar() else fotos = restantes
+                        removida(atual)
                     } else {
-                        Toast.makeText(ctx, "Não foi possível apagar", Toast.LENGTH_SHORT).show()
+                        // Foto de outro app: o Android pede a confirmação dele.
+                        val pedido = Fotos.pedidoParaApagar(ctx, atual)
+                        if (pedido != null) pedirConfirmacaoSistema(atual, pedido)
+                        else Toast.makeText(ctx, "Não foi possível apagar", Toast.LENGTH_SHORT).show()
                     }
                 }) { Text("Apagar", color = Color(0xFFF09595)) }
             },
             dismissButton = { TextButton(onClick = { confirmarApagar = false }) { Text("Cancelar") } },
         )
+    }
+}
+
+/** Alterna entre só as fotos do Foco e todas as fotos do celular. */
+@Composable
+private fun SeletorFotos(todas: Boolean, aoEscolher: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.45f))
+            .padding(3.dp),
+    ) {
+        listOf(false to "Foco", true to "Todas").forEach { (valor, rotulo) ->
+            val sel = valor == todas
+            Text(
+                rotulo,
+                color = if (sel) Color(0xFF2C2C2A) else Color.White,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (sel) Color.White else Color.Transparent)
+                    .clickable { aoEscolher(valor) }
+                    .padding(horizontal = 14.dp, vertical = 5.dp),
+            )
+        }
     }
 }
 

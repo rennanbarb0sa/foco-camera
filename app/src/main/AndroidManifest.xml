@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Atualização pelo próprio app (procura versão nova no GitHub e abre o instalador do Android) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Galeria "Todas": ver as fotos do celular (só se você permitir) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Apps de destino do compartilhamento (Android 11+ exige declarar) -->

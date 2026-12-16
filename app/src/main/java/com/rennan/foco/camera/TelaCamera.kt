@@ -224,11 +224,11 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     if (trio != null) {
                         status = "Juntando HDR…"
                         uri = withContext(Dispatchers.Default) {
-                            val final = Hdr.fundir(trio.first, trio.second, trio.third)
-                            trio.first.recycle()
-                            trio.third.recycle()
-                            if (final !== trio.second) trio.second.recycle()
-                            Fotos.salvarJpeg(ctx, final, "FOCO_HDR_").also { final.recycle() }
+                            val final = Hdr.fundir(trio.escura, trio.media, trio.clara)
+                            trio.escura.recycle()
+                            trio.clara.recycle()
+                            if (final !== trio.media) trio.media.recycle()
+                            Fotos.salvarJpeg(ctx, final, "FOCO_HDR_", trio.dados).also { final.recycle() }
                         }
                     }
                 }
@@ -348,7 +348,10 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     LaunchedEffect(flash) { motor.captura.flashMode = flash }
     LaunchedEffect(pontoFoco) { if (pontoFoco != null) { delay(1200); pontoFoco = null } }
     LaunchedEffect(clarao) { if (clarao) { delay(120); clarao = false } }
-    LaunchedEffect(opcoes.palma) { cena.palmaAtiva = opcoes.palma && !modoSeguro }
+    LaunchedEffect(opcoes.palma, opcoes.sorriso) {
+        cena.palmaAtiva = opcoes.palma && !modoSeguro
+        cena.sorrisoAtivo = opcoes.sorriso && !modoSeguro
+    }
 
     // S Pen, volume e controles Bluetooth.
     DisposableEffect(opcoes.teclas) {

@@ -46,6 +46,8 @@ class AnalisadorCena(private val ctx: Context) : ImageAnalysis.Analyzer {
 
     @Volatile var rostosAtivos = true
     @Volatile var palmaAtiva = false
+    @Volatile var sorrisoAtivo = false
+    private var semRostoSeguidas = 0
 
     private var ultimaLuz = 0L
     private var ultimasPessoas = 0L
@@ -70,7 +72,15 @@ class AnalisadorCena(private val ctx: Context) : ImageAnalysis.Analyzer {
                 ultimaLuz = agora
                 lerLuz(imagem)
             }
-            if ((rostosAtivos || palmaAtiva) && agora - ultimasPessoas >= 500) {
+            // Economia de bateria: com gestos ligados lê 2x por segundo; sem gestos, 1x por segundo;
+            // sem ninguém no quadro há um tempo, só a cada 2 segundos.
+            val gestos = palmaAtiva || sorrisoAtivo
+            val intervalo = when {
+                gestos -> 500L
+                semRostoSeguidas >= 6 -> 2000L
+                else -> 1000L
+            }
+            if ((rostosAtivos || palmaAtiva) && agora - ultimasPessoas >= intervalo) {
                 ultimasPessoas = agora
                 runCatching { lerPessoas(imagem) }
             }
@@ -126,6 +136,7 @@ class AnalisadorCena(private val ctx: Context) : ImageAnalysis.Analyzer {
 
         if (rostosAtivos) {
             val rostos = Tasks.await(detectorRosto.process(InputImage.fromBitmap(bmp, 0)))
+            semRostoSeguidas = if (rostos.isEmpty()) semRostoSeguidas + 1 else 0
             if (rostos.isNotEmpty()) {
                 val todosSorrindo = rostos.all { (it.smilingProbability ?: 0f) > 0.7f }
                 sorrisoSeguido = if (todosSorrindo) sorrisoSeguido + 1 else 0

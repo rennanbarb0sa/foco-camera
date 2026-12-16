@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.rennan.foco.Registro
 import com.rennan.foco.galeria.Fotos
+import com.rennan.foco.galeria.Metadados
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.text.SimpleDateFormat
@@ -273,16 +274,22 @@ class MotorCamera(private val context: Context) {
     }
 
     /** Captura para a memória (usada no HDR). */
-    private suspend fun capturarBitmap(): Bitmap = suspendCancellableCoroutine { cont ->
+    private suspend fun capturarBitmap(): Pair<Bitmap, Metadados?> = suspendCancellableCoroutine { cont ->
         captura.takePicture(
             executorCaptura,
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(imagem: ImageProxy) {
                     try {
+                        // Lê os dados da foto (data, ISO, câmera...) direto do JPEG antes de converter.
+                        val dados = runCatching {
+                            val buf = imagem.planes[0].buffer.duplicate().apply { rewind() }
+                            val bytes = ByteArray(buf.remaining()).also { buf.get(it) }
+                            Metadados.deStream(bytes.inputStream())
+                        }.getOrNull()
                         val bruto = imagem.toBitmap()
                         val b = girar(bruto, imagem.imageInfo.rotationDegrees)
                         if (b !== bruto) bruto.recycle()
-                        if (cont.isActive) cont.resume(b)
+                        if (cont.isActive) cont.resume(b to dados)
                     } catch (e: Throwable) {
                         if (cont.isActive) cont.resumeWithException(e)
                     } finally {
@@ -301,7 +308,7 @@ class MotorCamera(private val context: Context) {
      * HDR: três fotos (≈ −1,7 / 0 / +1,7 EV) que depois são fundidas.
      * Devolve as três ou null se a câmera não permitir variar a exposição.
      */
-    suspend fun capturarTrioHdr(): Triple<Bitmap, Bitmap, Bitmap>? {
+    suspend fun capturarTrioHdr(): TrioHdr? {
         val cam = camera ?: return null
         val exp = cam.cameraInfo.exposureState
         if (!exp.isExposureCompensationSupported) return null
@@ -312,11 +319,14 @@ class MotorCamera(private val context: Context) {
         val faixa = exp.exposureCompensationRange
         val indices = listOf(atual - delta, atual, atual + delta).map { it.coerceIn(faixa.lower, faixa.upper) }
         val fotos = mutableListOf<Bitmap>()
+        var dados: Metadados? = null
         try {
             for (i in indices) {
                 runCatching { cam.cameraControl.setExposureCompensationIndex(i).await() }
                 delay(120)
-                fotos += capturarBitmap()
+                val (b, d) = capturarBitmap()
+                fotos += b
+                if (fotos.size == 2) dados = d
             }
         } catch (e: Throwable) {
             Registro.anotar("Falha no HDR: ${e.message}")
@@ -325,7 +335,7 @@ class MotorCamera(private val context: Context) {
         } finally {
             runCatching { cam.cameraControl.setExposureCompensationIndex(atual) }
         }
-        return Triple(fotos[0], fotos[1], fotos[2])
+        return TrioHdr(fotos[0], fotos[1], fotos[2], dados)
     }
 
     fun encerrar() {
@@ -342,3 +352,6 @@ class MotorCamera(private val context: Context) {
         }
     }
 }
+
+/** As três exposições do HDR e os dados da foto normal (do meio). */
+class TrioHdr(val escura: Bitmap, val media: Bitmap, val clara: Bitmap, val dados: Metadados?)

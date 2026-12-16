@@ -16,7 +16,11 @@ android {
         targetSdk = 35
         // O número da compilação do GitHub vira o versionCode: cada versão nova é sempre maior.
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 4
-        versionName = "0.4.0"
+        versionName = "0.4.1"
+        // Só o processador dos celulares atuais (como o S24): deixa o APK bem menor.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     // Assinatura fixa: sem ela o Android recusa instalar uma versão por cima da outra.

@@ -1,14 +1,21 @@
 # Roteiro do Foco
 
-## 0.4 (em preparo, ainda não publicada)
+## 0.4 (publicada em 13/12)
 - [x] Atualização pelo próprio app (Releases do GitHub) + "Procurar atualização"
 - [x] Assinatura fixa (segredo FOCO_SENHA no GitHub)
 - [x] Gestos com o celular deitado e na câmera frontal (análise acompanha o giro)
 - [x] Gestos em todos os modos (noite/retrato usam o modo do Foco quando a Samsung bloqueia a análise)
 - [x] Contagem e avisos giram com o celular
-- [ ] Outros ajustes que o Rennan ainda vai passar
+
+## 0.4.1
+- [x] APK menor (só arm64)
+- [x] HDR e fotos editadas mantêm os dados da original (data, câmera, local)
+- [x] Economia de bateria na análise de rosto
+- [x] Galeria com todas as fotos do celular (Foco · Todas) + apagar com confirmação do Android
 
 ## Ideias futuras (sugestão de ordem)
+- Pendentes da lista de 16/12: modo Pro completo (histograma, zebra, foco manual), vibração e som do obturador,
+  localização opcional, antes/depois no editor, botão nas configurações rápidas e widget, testes automáticos
 - 0.5: bússola do sol e hora dourada; cortar, girar e endireitar horizonte no editor
 - 0.6: noite de verdade (junta 8–15 fotos)
 - 0.7: disparo pelo relógio (Watch Ultra)
