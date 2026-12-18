@@ -13,6 +13,23 @@
 - [x] Economia de bateria na análise de rosto
 - [x] Galeria com todas as fotos do celular (Foco · Todas) + apagar com confirmação do Android
 
+## 0.4.2
+- [x] Ícone novo
+
+## 0.5 — Vídeo pro
+- [x] Modo vídeo (4K/1080, 24/30/60 fps conforme o aparelho), estabilização, estilos de luz, lanterna
+- [x] Travar exposição/foco/cor + Cinema 180°
+- [x] Pausar, parar, foto durante o vídeo; volume/S Pen gravam
+- [x] Medidor de áudio, tempo livre, bateria, microfone, aviso de calor, guias Reels/TikTok
+- [x] Vídeos na galeria (tocar, enviar, apagar)
+
+## Próximas (lista profissional de 18/12)
+- 0.6 Foto pro: histograma, zebra, contorno de foco, foco e exposição separados, prioridade de velocidade/ISO,
+  Kelvin com cartão cinza, guias de corte 4:5 e 9:16
+- 0.7 Luz e técnica: hora dourada/sol/lua, bracketing, longa exposição simulada, timelapse
+- 0.8 Editor pro: curvas, HSL, ajuste localizado, predefinições/LUT, exportar por rede, culling
+- Depois: teleprompter, câmera lenta, duas câmeras, RAW, relógio, cortar vídeo, microfone Bluetooth
+
 ## Ideias futuras (sugestão de ordem)
 - Pendentes da lista de 16/12: modo Pro completo (histograma, zebra, foco manual), vibração e som do obturador,
   localização opcional, antes/depois no editor, botão nas configurações rápidas e widget, testes automáticos
