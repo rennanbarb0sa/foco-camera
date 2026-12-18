@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +46,11 @@ import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.FlashAuto
 import androidx.compose.material.icons.outlined.FlashOff
 import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.outlined.FlashlightOff
+import androidx.compose.material.icons.outlined.FlashlightOn
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -59,6 +66,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -161,6 +169,23 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     var clarao by remember { mutableStateOf(false) }
     var resolucaoReal by remember { mutableStateOf<String?>(null) }
     var religando by remember { mutableStateOf(false) }
+
+    // ---- Vídeo
+    val emVideo = modo == Modo.VIDEO
+    var estiloVideo by remember { mutableStateOf(Modo.DIA) }
+    var qualidadesVideo by remember { mutableStateOf(listOf(QualidadeVideo.FHD_30)) }
+    var gravando by remember { mutableStateOf(false) }
+    var pausado by remember { mutableStateOf(false) }
+    var tempoGravacaoNs by remember { mutableLongStateOf(0L) }
+    var nivelAudio by remember { mutableFloatStateOf(0f) }
+    var travado by remember { mutableStateOf(false) }
+    var lanterna by remember { mutableStateOf(false) }
+    var infoVideo by remember { mutableStateOf("") }
+    var alertaCalor by remember { mutableStateOf(false) }
+    var temMic by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val pedirMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { temMic = it }
     // Quanto girar a contagem e os avisos para ficarem de pé com o celular deitado.
     var giroAlvo by remember { mutableFloatStateOf(0f) }
     val giro by animateFloatAsState(giroAlvo, label = "giro")
@@ -196,7 +221,49 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
         (modo == Modo.DIA || modo == Modo.PRAIA || modo == Modo.SOL) &&
         (leitura.estourado > 0.02f || leitura.escuro > 0.12f)
 
+    fun alternarGravacao() {
+        if (gravando) {
+            motor.parar()
+            return
+        }
+        if (religando || !pronto) return
+        val ok = motor.gravar(ctx, comAudio = temMic, rotacao = motor.captura.targetRotation) { ev ->
+            when (ev) {
+                is VideoRecordEvent.Start -> {
+                    gravando = true
+                    pausado = false
+                    tempoGravacaoNs = 0L
+                }
+                is VideoRecordEvent.Pause -> pausado = true
+                is VideoRecordEvent.Resume -> pausado = false
+                is VideoRecordEvent.Status -> {
+                    tempoGravacaoNs = ev.recordingStats.recordedDurationNanos
+                    nivelAudio = ev.recordingStats.audioStats.audioAmplitude.toFloat()
+                }
+                is VideoRecordEvent.Finalize -> {
+                    gravando = false
+                    pausado = false
+                    nivelAudio = 0f
+                    if (ev.hasError()) Registro.anotar("Vídeo terminou com aviso ${ev.error}: ${ev.cause?.message}")
+                    val uri = ev.outputResults.outputUri
+                    if (uri != Uri.EMPTY) {
+                        ultima = uri
+                        escopo.launch { carregarMiniatura(uri) }
+                    } else {
+                        aviso = "O vídeo não foi salvo"
+                    }
+                }
+                else -> Unit
+            }
+        }
+        if (!ok) aviso = "Não foi possível começar a gravar"
+    }
+
     fun disparar(segundos: Int = opcoes.timer) {
+        if (modo == Modo.VIDEO) {
+            alternarGravacao()
+            return
+        }
         if (ocupado || !pronto) return
         ocupado = true
         escopo.launch {
@@ -272,11 +339,23 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     // Religa quando troca de lente ou de extensão (Noite/Retrato), com vigia:
     // se a imagem não aparecer em 2,5 s, religa num modo mais simples em vez de ficar preto.
     val gestosLigados = (opcoes.palma || opcoes.sorriso) && !modoSeguro
-    LaunchedEffect(pronto, modo.extensao, frontal, gestosLigados) {
+    LaunchedEffect(pronto, modo.extensao, frontal, gestosLigados, emVideo, if (emVideo) opcoes.videoQualidade else "") {
         if (!pronto) return@LaunchedEffect
         religando = true
         status = null
         try {
+          if (emVideo) {
+            qualidadesVideo = motor.qualidadesSuportadas(frontal)
+            val q = qualidadesVideo.firstOrNull { it.name == opcoes.videoQualidade } ?: qualidadesVideo.first()
+            motor.vincularVideo(dono, frontal, q)
+            motor.aplicarModo(estiloVideo, emVideo = true)
+            travado = false
+            if (!esperarImagem(visor, motor, 3000)) {
+                status = "Câmera sem imagem (código ${motor.ultimoErro ?: 0}) · troque de modo"
+            }
+            faixaZoom = motor.faixaZoom()
+            zoom = 1f
+          } else {
             // Com palma/sorriso ligados, só usa o modo da Samsung se ele permitir a análise ao mesmo tempo;
             // senão usa o modo do próprio Foco, para os gestos funcionarem em todos os modos.
             val extensaoBloqueiaGestos = gestosLigados && modo.extensao != null &&
@@ -318,13 +397,14 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             isoIdx = isoIdx.coerceIn(0, limites.first.lastIndex)
             tempoIdx = tempoIdx.coerceIn(0, limites.second.lastIndex)
             resolucaoReal = motor.resolucaoFoto()?.let { "%.0f MP".format(it.width * it.height / 1_000_000f) }
+          }
         } finally {
             religando = false
         }
     }
     LaunchedEffect(pronto, modo, frontal) {
         if (!pronto) return@LaunchedEffect
-        motor.aplicarModo(modo)
+        if (modo != Modo.VIDEO) motor.aplicarModo(modo)
         dicaModo = modo.dica
         delay(3000)
         dicaModo = null
@@ -346,6 +426,22 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     }
     LaunchedEffect(zoom) { motor.zoom(zoom) }
     LaunchedEffect(flash) { motor.captura.flashMode = flash }
+    LaunchedEffect(estiloVideo) { if (emVideo && !travado) motor.aplicarModo(estiloVideo, emVideo = true) }
+    LaunchedEffect(lanterna, emVideo) { motor.lanterna(lanterna && emVideo) }
+    LaunchedEffect(gravando) { visor.keepScreenOn = gravando }
+    LaunchedEffect(emVideo) {
+        if (emVideo && !temMic) pedirMic.launch(Manifest.permission.RECORD_AUDIO)
+        if (!emVideo) lanterna = false
+    }
+    // Tempo livre, bateria, microfone e calor (atualiza a cada 10 s no modo vídeo).
+    LaunchedEffect(emVideo, opcoes.videoQualidade) {
+        while (emVideo) {
+            val q = QualidadeVideo.entries.firstOrNull { it.name == opcoes.videoQualidade } ?: QualidadeVideo.FHD_30
+            infoVideo = infoGravacao(ctx, q, temMic)
+            alertaCalor = calorAlto(ctx)
+            delay(10_000)
+        }
+    }
     LaunchedEffect(pontoFoco) { if (pontoFoco != null) { delay(1200); pontoFoco = null } }
     LaunchedEffect(clarao) { if (clarao) { delay(120); clarao = false } }
     LaunchedEffect(opcoes.palma, opcoes.sorriso) {
@@ -372,14 +468,14 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     // Disparo por gestos.
     LaunchedEffect(pessoas.palma) {
         val agora = System.currentTimeMillis()
-        if (opcoes.palma && pessoas.palma && !ocupado && agora - tempos[2] > 4000) {
+        if (!emVideo && opcoes.palma && pessoas.palma && !ocupado && agora - tempos[2] > 4000) {
             tempos[2] = agora
             dispararAtual(3)
         }
     }
     LaunchedEffect(pessoas.sorrindo) {
         val agora = System.currentTimeMillis()
-        if (opcoes.sorriso && pessoas.sorrindo && !ocupado && agora - tempos[2] > 4000) {
+        if (!emVideo && opcoes.sorriso && pessoas.sorrindo && !ocupado && agora - tempos[2] > 4000) {
             tempos[2] = agora
             dispararAtual(0)
         }
@@ -444,6 +540,8 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                 },
         )
 
+        if (emVideo && opcoes.guiasRedes) GuiasRedes()
+
         if (opcoes.grade) {
             Canvas(Modifier.fillMaxSize()) {
                 val cor = Color.White.copy(alpha = 0.35f)
@@ -497,7 +595,15 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = {
+                if (emVideo) {
+                    IconButton(onClick = { lanterna = !lanterna }) {
+                        Icon(
+                            if (lanterna) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff,
+                            contentDescription = "Lanterna",
+                            tint = Color.White,
+                        )
+                    }
+                } else IconButton(onClick = {
                     flash = when (flash) {
                         ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO
                         ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
@@ -511,17 +617,66 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     }
                     Icon(icone, contentDescription = "Flash", tint = Color.White)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (emVideo) {
+                    if (gravando) {
+                        TempoGravacao(tempoGravacaoNs, pausado, nivelAudio, temMic)
+                    } else {
+                        val q = qualidadesVideo.firstOrNull { it.name == opcoes.videoQualidade } ?: qualidadesVideo.first()
+                        Text(
+                            q.rotulo,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(PILULA)
+                                .clickable(enabled = !religando) {
+                                    val i = qualidadesVideo.indexOf(q)
+                                    mudar(opcoes.copy(videoQualidade = qualidadesVideo[(i + 1) % qualidadesVideo.size].name))
+                                }
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
+                } else Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(9.dp).clip(CircleShape).background(corPonto))
                     if (usarHdr) {
                         Text("HDR", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(start = 6.dp))
                     }
                 }
-                IconButton(onClick = { mostrarOpcoes = true }) {
+                IconButton(enabled = !gravando, onClick = { mostrarOpcoes = true }) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Configurações", tint = Color.White)
                 }
             }
-            val texto = status ?: aviso ?: dicaModo ?: avisoPessoas ?: sugestao?.texto
+            if (emVideo) {
+                // Estilo de luz + trava de exposição/foco/cor.
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!gravando) {
+                        ESTILOS_VIDEO.forEach { (m, rotulo) ->
+                            Chip(rotulo, selecionado = m == estiloVideo) { estiloVideo = m; travado = false }
+                        }
+                    }
+                    Chip(if (travado) "travado" else "travar", selecionado = travado) {
+                        if (travado) {
+                            motor.destravarVideo(estiloVideo)
+                            travado = false
+                        } else {
+                            val q = qualidadesVideo.firstOrNull { it.name == opcoes.videoQualidade } ?: qualidadesVideo.first()
+                            motor.travarVideo(estiloVideo, opcoes.cinema180, q.fps, visor)
+                            travado = true
+                            aviso = if (opcoes.cinema180) {
+                                "Cinema 180° · ${rotuloVelocidade(1_000_000_000L / (2L * q.fps))} · foco e cor travados"
+                            } else {
+                                "Exposição, foco e cor travados"
+                            }
+                        }
+                    }
+                }
+                if (!gravando && infoVideo.isNotEmpty()) {
+                    Text(infoVideo, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            val texto = status ?: (if (alertaCalor && emVideo) "Celular quente · grave em 1080 ou faça uma pausa" else null)
+                ?: aviso ?: dicaModo ?: (if (emVideo) null else avisoPessoas) ?: (if (emVideo) null else sugestao?.texto)
             AnimatedVisibility(visible = texto != null, enter = fadeIn(), exit = fadeOut()) {
                 Text(
                     texto.orEmpty(),
@@ -571,7 +726,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             BarraZoom(zoom = zoom, faixa = faixaZoom, aoEscolher = { zoom = it })
             Spacer(Modifier.height(14.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (!gravando) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Modo.entries.forEach { m ->
                     Text(
                         m.nome,
@@ -585,7 +740,28 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             }
             Spacer(Modifier.height(18.dp))
 
-            Row(
+            if (gravando) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 34.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BotaoRedondo(if (pausado) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, if (pausado) "Continuar" else "Pausar") {
+                    if (pausado) motor.retomar() else motor.pausar()
+                }
+                Box(
+                    Modifier.size(72.dp).border(3.dp, Color.White, CircleShape).clip(CircleShape).clickable { alternarGravacao() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)).background(VERMELHO))
+                }
+                if (motor.fotoNoVideo) {
+                    BotaoRedondo(Icons.Outlined.PhotoCamera, "Foto durante o vídeo") {
+                        escopo.launch { if (motor.fotografar() != null) aviso = "Foto salva" }
+                    }
+                } else {
+                    Spacer(Modifier.size(44.dp))
+                }
+            } else Row(
                 Modifier.fillMaxWidth().padding(horizontal = 34.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -611,7 +787,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                         .clickable { disparar() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(58.dp).scale(escala).clip(CircleShape).background(Color.White))
+                    Box(Modifier.size(58.dp).scale(escala).clip(CircleShape).background(if (emVideo) VERMELHO else Color.White))
                 }
 
                 IconButton(enabled = !religando, onClick = { frontal = !frontal }) {
@@ -722,3 +898,112 @@ private suspend fun esperarImagem(visor: PreviewView, motor: MotorCamera, limite
     }
     return pronta()
 }
+
+// ---------------------------------------------------------------- Vídeo: peças da tela
+
+@Composable
+private fun Chip(texto: String, selecionado: Boolean, aoTocar: () -> Unit) {
+    Text(
+        texto,
+        color = if (selecionado) Color(0xFF2C2C2A) else Color.White,
+        fontSize = 11.sp,
+        fontWeight = if (selecionado) FontWeight.Medium else FontWeight.Normal,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selecionado) Color.White.copy(alpha = 0.92f) else PILULA)
+            .clickable(onClick = aoTocar)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun BotaoRedondo(icone: androidx.compose.ui.graphics.vector.ImageVector, descricao: String, aoTocar: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).background(PILULA).clickable(onClick = aoTocar),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icone, contentDescription = descricao, tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** Tempo de gravação com ponto vermelho e medidor do áudio. */
+@Composable
+private fun TempoGravacao(ns: Long, pausado: Boolean, nivel: Float, comAudio: Boolean) {
+    val s = ns / 1_000_000_000L
+    val texto = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.4f)).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (pausado) AMBAR else VERMELHO))
+            Spacer(Modifier.width(6.dp))
+            Text(if (pausado) "$texto · pausado" else texto, color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+        }
+        if (comAudio) {
+            // Medidor do áudio: verde ok, âmbar alto, vermelho estourando.
+            val n = nivel.coerceIn(0f, 1f)
+            Box(Modifier.padding(top = 4.dp).width(90.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(n).background(
+                        when {
+                            n > 0.9f -> VERMELHO
+                            n > 0.7f -> AMBAR
+                            else -> VERDE
+                        },
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** Moldura 9:16 com a área segura do Reels/TikTok (fora dela os botões do app cobrem o vídeo). */
+@Composable
+private fun GuiasRedes() {
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = minOf(size.height, w * 16f / 9f)
+        val top = (size.height - h) / 2f
+        val sombra = Color.Black.copy(alpha = 0.28f)
+        // Faixas que os apps cobrem: topo, rodapé (legenda/música) e lateral direita (curtir/comentar).
+        drawRect(sombra, topLeft = Offset(0f, top), size = androidx.compose.ui.geometry.Size(w, h * 0.12f))
+        drawRect(sombra, topLeft = Offset(0f, top + h * 0.78f), size = androidx.compose.ui.geometry.Size(w, h * 0.22f))
+        drawRect(sombra, topLeft = Offset(w * 0.85f, top + h * 0.40f), size = androidx.compose.ui.geometry.Size(w * 0.15f, h * 0.38f))
+        drawRect(
+            Color.White.copy(alpha = 0.6f),
+            topLeft = Offset(w * 0.05f, top + h * 0.12f),
+            size = androidx.compose.ui.geometry.Size(w * 0.80f, h * 0.66f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f),
+        )
+    }
+}
+
+/** "≈ 1h 20 livres · 80% · mic externo" */
+private fun infoGravacao(ctx: android.content.Context, q: QualidadeVideo, comAudio: Boolean): String {
+    val livres = runCatching { android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path).availableBytes }.getOrDefault(0L)
+    val minutos = (livres / (q.mbps * 125_000L).coerceAtLeast(1)) / 60
+    val tempo = if (minutos >= 60) "≈ ${minutos / 60}h ${minutos % 60}min livres" else "≈ $minutos min livres"
+    val bateria = runCatching {
+        (ctx.getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager)
+            .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+    }.getOrDefault(-1)
+    val mic = if (!comAudio) "sem som" else {
+        val externo = runCatching {
+            (ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager)
+                .getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)
+                .any {
+                    it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                }
+        }.getOrDefault(false)
+        if (externo) "mic externo" else "mic do celular"
+    }
+    return listOfNotNull(tempo, if (bateria >= 0) "$bateria%" else null, mic).joinToString(" · ")
+}
+
+private fun calorAlto(ctx: android.content.Context): Boolean = runCatching {
+    (ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus >=
+        android.os.PowerManager.THERMAL_STATUS_SEVERE
+}.getOrDefault(false)

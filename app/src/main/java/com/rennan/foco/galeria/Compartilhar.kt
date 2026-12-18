@@ -68,7 +68,7 @@ private fun instalado(ctx: Context, pacote: String): Boolean = try {
  */
 private fun enviar(ctx: Context, uri: Uri, pacote: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "image/jpeg"
+        type = ctx.contentResolver.getType(uri) ?: "image/jpeg"
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         setPackage(pacote)

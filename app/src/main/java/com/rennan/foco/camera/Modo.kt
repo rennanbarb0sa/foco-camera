@@ -26,7 +26,12 @@ enum class Modo(
         "Sol forte · −0,3 e cor de luz do dia"),
     PRO("pro", 0f, CaptureRequest.CONTROL_AWB_MODE_AUTO, null,
         "Pro · ISO e velocidade manuais"),
+    VIDEO("vídeo", 0f, CaptureRequest.CONTROL_AWB_MODE_AUTO, null,
+        "Vídeo · toque no botão vermelho para gravar"),
 }
+
+/** Estilos de luz disponíveis no vídeo (usam os mesmos ajustes dos modos de foto). */
+val ESTILOS_VIDEO = listOf(Modo.DIA to "auto", Modo.PRAIA to "praia", Modo.SOL to "sol", Modo.NOITE to "noite")
 
 /** Valores oferecidos no modo Pro. */
 val ISOS = listOf(50, 64, 100, 200, 400, 800, 1600, 3200)

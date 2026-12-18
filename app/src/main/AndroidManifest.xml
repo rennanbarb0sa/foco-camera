@@ -3,10 +3,13 @@
 
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Som dos vídeos -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Atualização pelo próprio app (procura versão nova no GitHub e abre o instalador do Android) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Galeria "Todas": ver as fotos do celular (só se você permitir) -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

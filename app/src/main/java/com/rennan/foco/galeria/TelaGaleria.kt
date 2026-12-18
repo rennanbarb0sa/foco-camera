@@ -72,9 +72,10 @@ import kotlinx.coroutines.withContext
 private fun permissoesFotos(): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(
         Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO,
         Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
     )
-    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 }
 
@@ -173,11 +174,16 @@ private fun ConteudoGaleria(
     Box(Modifier.fillMaxSize()) {
         // Com a foto ampliada, arrastar move a imagem em vez de trocar de foto.
         HorizontalPager(state = pager, userScrollEnabled = !ampliada, modifier = Modifier.fillMaxSize()) { pagina ->
-            FotoZoom(
-                lista[pagina],
-                aoTocar = { interfaceVisivel = !interfaceVisivel },
-                aoAmpliar = { if (pagina == pager.currentPage) ampliada = it },
-            )
+            val item = lista[pagina]
+            if (item.ehVideo()) {
+                VideoTela(item, ativo = pagina == pager.currentPage, aoTocar = { interfaceVisivel = !interfaceVisivel })
+            } else {
+                FotoZoom(
+                    item,
+                    aoTocar = { interfaceVisivel = !interfaceVisivel },
+                    aoAmpliar = { if (pagina == pager.currentPage) ampliada = it },
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -215,8 +221,10 @@ private fun ConteudoGaleria(
                     if (favorita) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     "Favoritar",
                 ) { favoritos = Favoritos.alternar(ctx, atual) }
-                BotaoAcao(Icons.Outlined.Edit, "Editar") { editar(atual, false) }
-                BotaoAcao(Icons.Outlined.AutoAwesome, "Melhorar com um toque") { editar(atual, true) }
+                if (!atual.ehVideo()) {
+                    BotaoAcao(Icons.Outlined.Edit, "Editar") { editar(atual, false) }
+                    BotaoAcao(Icons.Outlined.AutoAwesome, "Melhorar com um toque") { editar(atual, true) }
+                }
                 BotaoAcao(Icons.Outlined.Share, "Enviar") { compartilhando = true }
                 BotaoAcao(Icons.Outlined.Delete, "Apagar") { confirmarApagar = true }
             }
@@ -230,7 +238,7 @@ private fun ConteudoGaleria(
     if (confirmarApagar) {
         AlertDialog(
             onDismissRequest = { confirmarApagar = false },
-            title = { Text("Apagar esta foto?") },
+            title = { Text(if (atual.ehVideo()) "Apagar este vídeo?" else "Apagar esta foto?") },
             text = { Text("Ela sai do celular. Fotos de outros apps vão para a lixeira da Galeria.") },
             confirmButton = {
                 TextButton(onClick = {

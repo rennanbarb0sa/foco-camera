@@ -17,23 +17,32 @@ import kotlin.math.max
 /** Fotos do app ficam em Imagens/Foco (aparecem também na Galeria da Samsung). */
 object Fotos {
     const val PASTA = "Pictures/Foco"
+    const val PASTA_VIDEO = "Movies/Foco"
 
     /** Fotos do Foco, ou todas as do celular ([todas], precisa da permissão de fotos). */
     fun listar(ctx: Context, todas: Boolean = false): List<Uri> {
-        val lista = mutableListOf<Uri>()
-        ctx.contentResolver.query(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.Images.Media._ID),
-            if (todas) null else "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
-            if (todas) null else arrayOf("$PASTA%"),
-            "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.MediaColumns.DATE_ADDED} DESC",
-        )?.use { c ->
-            val col = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            while (c.moveToNext()) {
-                lista += ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(col))
+        // Fotos e vídeos juntos, do mais novo para o mais antigo.
+        val itens = mutableListOf<Pair<Long, Uri>>()
+        fun coletar(base: Uri, pasta: String) {
+            runCatching {
+                ctx.contentResolver.query(
+                    base,
+                    arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_ADDED),
+                    if (todas) null else "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                    if (todas) null else arrayOf("$pasta%"),
+                    null,
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val tomada = if (c.isNull(1)) 0L else c.getLong(1)
+                        val data = if (tomada > 0) tomada else c.getLong(2) * 1000
+                        itens += data to ContentUris.withAppendedId(base, c.getLong(0))
+                    }
+                }
             }
         }
-        return lista
+        coletar(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, PASTA)
+        coletar(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, PASTA_VIDEO)
+        return itens.sortedByDescending { it.first }.map { it.second }
     }
 
     /** Salva como nova foto em JPEG 100 (a original nunca é sobrescrita). */
@@ -113,3 +122,6 @@ object Favoritos {
         return atual
     }
 }
+
+/** true se o endereço é de um vídeo (e não de uma foto). */
+fun Uri.ehVideo(): Boolean = toString().contains("/video/")

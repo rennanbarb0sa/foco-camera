@@ -17,6 +17,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BackHand
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CropPortrait
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Grid3x3
 import androidx.compose.material.icons.outlined.HdrOn
@@ -90,6 +92,19 @@ fun FolhaOpcoes(
             LinhaChave(Icons.Outlined.Grid3x3, "Grade", "Linhas de enquadramento", opcoes.grade) {
                 mudar(opcoes.copy(grade = it))
             }
+
+            Spacer(Modifier.height(16.dp))
+            Titulo("Vídeo")
+            LinhaChave(
+                Icons.Outlined.Movie, "Cinema 180° ao travar",
+                "Velocidade no dobro do fps (1/50 em 24, 1/60 em 30): movimento de cinema",
+                opcoes.cinema180,
+            ) { mudar(opcoes.copy(cinema180 = it)) }
+            LinhaChave(
+                Icons.Outlined.CropPortrait, "Guias do Reels e TikTok",
+                "Mostra a área que os botões desses apps cobrem",
+                opcoes.guiasRedes,
+            ) { mudar(opcoes.copy(guiasRedes = it)) }
 
             Spacer(Modifier.height(16.dp))
             Titulo("Ajuda")

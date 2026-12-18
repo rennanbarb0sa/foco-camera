@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         // O número da compilação do GitHub vira o versionCode: cada versão nova é sempre maior.
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 4
-        versionName = "0.4.2"
+        versionName = "0.5.0"
         // Só o processador dos celulares atuais (como o S24): deixa o APK bem menor.
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -92,6 +92,7 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("androidx.camera:camera-extensions:$camerax")
+    implementation("androidx.camera:camera-video:$camerax")
     implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
 
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

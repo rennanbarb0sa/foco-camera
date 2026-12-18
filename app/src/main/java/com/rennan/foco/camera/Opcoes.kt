@@ -11,6 +11,9 @@ data class Opcoes(
     val timer: Int = 0,
     val grade: Boolean = true,
     val hdr: Boolean = true,
+    val videoQualidade: String = "UHD_30",
+    val guiasRedes: Boolean = false,
+    val cinema180: Boolean = true,
 ) {
     fun salvar(ctx: Context) {
         ctx.getSharedPreferences(ARQUIVO, Context.MODE_PRIVATE).edit()
@@ -20,6 +23,9 @@ data class Opcoes(
             .putInt("timer", timer)
             .putBoolean("grade", grade)
             .putBoolean("hdr", hdr)
+            .putString("videoQualidade", videoQualidade)
+            .putBoolean("guiasRedes", guiasRedes)
+            .putBoolean("cinema180", cinema180)
             .apply()
     }
 
@@ -35,6 +41,9 @@ data class Opcoes(
                 timer = sp.getInt("timer", 0),
                 grade = sp.getBoolean("grade", true),
                 hdr = sp.getBoolean("hdr", true),
+                videoQualidade = sp.getString("videoQualidade", "UHD_30") ?: "UHD_30",
+                guiasRedes = sp.getBoolean("guiasRedes", false),
+                cinema180 = sp.getBoolean("cinema180", true),
             )
         }
     }

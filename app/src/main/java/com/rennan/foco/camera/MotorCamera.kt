@@ -13,6 +13,7 @@ import android.util.Size
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
@@ -25,6 +26,18 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.UseCase
+import androidx.camera.core.DynamicRange
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import android.annotation.SuppressLint
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -60,7 +73,31 @@ class MotorCamera(private val context: Context) {
     var analiseLigada = false
         private set
 
-    val preview: Preview = Preview.Builder().build()
+    // Últimos valores de exposição lidos do sensor (usados para travar a exposição no vídeo).
+    @Volatile private var exposicaoAtualNs: Long = 0L
+    @Volatile private var isoAtual: Int = 0
+
+    val preview: Preview = criarPreview()
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun criarPreview(): Preview {
+        val construtor = Preview.Builder()
+        Camera2Interop.Extender(construtor).setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(s: CameraCaptureSession, r: CaptureRequest, resultado: TotalCaptureResult) {
+                resultado.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { exposicaoAtualNs = it }
+                resultado.get(CaptureResult.SENSOR_SENSITIVITY)?.let { isoAtual = it }
+            }
+        })
+        return construtor.build()
+    }
+
+    // ---- Vídeo ----
+    var video: VideoCapture<Recorder>? = null
+        private set
+    var fotoNoVideo = false
+        private set
+    private var gravacao: Recording? = null
+    val gravando get() = gravacao != null
 
     // Qualidade máxima: prioriza qualidade sobre velocidade e JPEG 100.
     val captura: ImageCapture = ImageCapture.Builder()
@@ -157,7 +194,7 @@ class MotorCamera(private val context: Context) {
 
     /** Aplica EV e balanço de branco do modo. */
     @OptIn(ExperimentalCamera2Interop::class)
-    fun aplicarModo(modo: Modo) {
+    fun aplicarModo(modo: Modo, emVideo: Boolean = false, travar: Boolean = false) {
         val cam = camera ?: return
         val exp = cam.cameraInfo.exposureState
         if (exp.isExposureCompensationSupported) {
@@ -173,7 +210,9 @@ class MotorCamera(private val context: Context) {
         val opcoes = CaptureRequestOptions.Builder()
             .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
             .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, modo.balanco)
-        if (modo == Modo.NOITE) {
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, travar)
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, travar)
+        if (modo == Modo.NOITE && !emVideo) {
             // Só usa uma faixa de quadros que o próprio sensor diz aceitar (senão a imagem some).
             faixaNoite(cam)?.let { opcoes.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
         }
@@ -187,6 +226,152 @@ class MotorCamera(private val context: Context) {
                 .getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
         }.getOrNull() ?: return null
         return faixas.filter { it.upper <= 30 && it.lower < 15 }.minByOrNull { it.lower }
+    }
+
+    // ---------------------------------------------------------------- VÍDEO
+
+    /** Qualidades de vídeo que a câmera realmente aceita (resolução + quadros por segundo). */
+    fun qualidadesSuportadas(frontal: Boolean): List<QualidadeVideo> {
+        val p = provedor ?: return listOf(QualidadeVideo.FHD_30)
+        val seletor = if (frontal) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        val info = runCatching { p.getCameraInfo(seletor) }.getOrNull() ?: return listOf(QualidadeVideo.FHD_30)
+        val qualidades = runCatching { Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR) }
+            .getOrDefault(emptyList())
+        val faixas = info.supportedFrameRateRanges
+        return QualidadeVideo.entries.filter { q ->
+            q.qualidade in qualidades && faixas.any { it.lower <= q.fps && it.upper >= q.fps }
+        }.ifEmpty { listOf(QualidadeVideo.FHD_30) }
+    }
+
+    /**
+     * Liga a câmera para vídeo. Tenta, nesta ordem: vídeo + foto durante o vídeo com estabilização;
+     * só vídeo; e por fim sem fixar os quadros por segundo.
+     */
+    fun vincularVideo(dono: LifecycleOwner, frontal: Boolean, q: QualidadeVideo) {
+        val p = provedor ?: return
+        val seletor = if (frontal) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        ultimoErro = null
+        extensaoAtiva = false
+        analiseLigada = false
+        analise.clearAnalyzer()
+        camera?.cameraInfo?.cameraState?.removeObservers(dono)
+        p.unbindAll()
+
+        val info = runCatching { p.getCameraInfo(seletor) }.getOrNull()
+        val estabiliza = info != null &&
+            runCatching { Recorder.getVideoCapabilities(info).isStabilizationSupported }.getOrDefault(false)
+
+        fun criar(fixarFps: Boolean, estab: Boolean): VideoCapture<Recorder> {
+            val gravador = Recorder.Builder()
+                .setQualitySelector(QualitySelector.from(q.qualidade, FallbackStrategy.lowerQualityOrHigherThan(q.qualidade)))
+                .build()
+            val b = VideoCapture.Builder(gravador)
+            if (fixarFps) b.setTargetFrameRate(Range(q.fps, q.fps))
+            if (estab) b.setVideoStabilizationEnabled(true)
+            return b.build()
+        }
+
+        val tentativas = listOf(
+            Triple(true, estabiliza, true),
+            Triple(true, estabiliza, false),
+            Triple(true, false, false),
+            Triple(false, false, false),
+        )
+        camera = null
+        for ((fps, estab, comFoto) in tentativas) {
+            val vc = criar(fps, estab)
+            val casos = if (comFoto) arrayOf<UseCase>(preview, vc, captura) else arrayOf<UseCase>(preview, vc)
+            val cam = runCatching { p.bindToLifecycle(dono, seletor, *casos) }.getOrElse { erro ->
+                Registro.anotar("Vídeo ${q.rotulo} (fps=$fps, estab=$estab, foto=$comFoto) recusado: ${erro.message}")
+                p.unbindAll()
+                null
+            }
+            if (cam != null) {
+                camera = cam
+                video = vc
+                fotoNoVideo = comFoto
+                break
+            }
+        }
+        camera?.cameraInfo?.cameraState?.observe(dono) { estado ->
+            estado.error?.let {
+                ultimoErro = it.code
+                Registro.anotar("Câmera (vídeo) ${estado.type} com erro ${it.code}")
+            }
+        }
+    }
+
+    /** Começa a gravar em Filmes/Foco. [aoEvento] recebe tempo, volume do áudio e o fim da gravação. */
+    @SuppressLint("MissingPermission")
+    fun gravar(ctx: Context, comAudio: Boolean, rotacao: Int, aoEvento: (VideoRecordEvent) -> Unit): Boolean {
+        val vc = video ?: return false
+        if (gravacao != null) return false
+        vc.targetRotation = rotacao
+        val nome = "FOCO_VID_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val valores = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, nome)
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Fotos.PASTA_VIDEO)
+        }
+        val saida = MediaStoreOutputOptions.Builder(ctx.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .setContentValues(valores)
+            .build()
+        return runCatching {
+            var pendente = vc.output.prepareRecording(ctx, saida)
+            if (comAudio) pendente = pendente.withAudioEnabled()
+            gravacao = pendente.start(ContextCompat.getMainExecutor(ctx)) { evento ->
+                if (evento is VideoRecordEvent.Finalize) gravacao = null
+                aoEvento(evento)
+            }
+            true
+        }.getOrElse {
+            Registro.anotar("Falha ao começar a gravar: ${it.message}")
+            gravacao = null
+            false
+        }
+    }
+
+    fun pausar() { gravacao?.pause() }
+    fun retomar() { gravacao?.resume() }
+    fun parar() { gravacao?.stop() }
+
+    /**
+     * Trava exposição, foco e cor durante o vídeo (para a imagem não "respirar").
+     * Com [cinema], fixa a velocidade em 1/(2×fps) — a regra dos 180° — e calcula o ISO para manter o brilho.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    fun travarVideo(estilo: Modo, cinema: Boolean, fps: Int, visor: PreviewView) {
+        val cam = camera ?: return
+        val centro = visor.meteringPointFactory.createPoint(visor.width / 2f, visor.height / 2f)
+        cam.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(centro).disableAutoCancel().build())
+        val alvo = 1_000_000_000L / (2L * fps)
+        if (cinema && exposicaoAtualNs > 0 && isoAtual > 0) {
+            val (isos, _) = limitesManuais()
+            val c2 = Camera2CameraInfo.from(cam.cameraInfo)
+            val faixaIso = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            val iso = (isoAtual.toDouble() * exposicaoAtualNs / alvo).roundToInt()
+                .coerceIn(faixaIso?.lower ?: isos.first(), faixaIso?.upper ?: isos.last())
+            val opcoes = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+                .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, alvo)
+                .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, estilo.balanco)
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, true)
+                .build()
+            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(opcoes)
+            Registro.anotar("Vídeo travado em 180°: ${rotuloVelocidade(alvo)} ISO $iso")
+        } else {
+            aplicarModo(estilo, emVideo = true, travar = true)
+        }
+    }
+
+    fun destravarVideo(estilo: Modo) {
+        camera?.cameraControl?.cancelFocusAndMetering()
+        aplicarModo(estilo, emVideo = true, travar = false)
+    }
+
+    fun lanterna(ligada: Boolean) {
+        camera?.cameraControl?.enableTorch(ligada)
     }
 
     /** Modo Pro: ISO e tempo de exposição manuais. */
