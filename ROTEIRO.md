@@ -24,7 +24,7 @@
 - [x] Vídeos na galeria (tocar, enviar, apagar)
 
 ## Próxima versão
-- [ ] Trocar o ícone pelo de recursos/icone-proximo (lente grande em fundo escuro), aprovado em 18/12
+- [ ] Trocar o ícone pelo de recursos/icone-proximo (lente grande em fundo escuro), aprovado em 18/12, no formato padrão da Samsung (igual aos outros ícones, tamanho cheio)
 
 ## Próximas (lista profissional de 18/12)
 - 0.6 Foto pro: histograma, zebra, contorno de foco, foco e exposição separados, prioridade de velocidade/ISO,
