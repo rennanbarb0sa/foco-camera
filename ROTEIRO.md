@@ -23,6 +23,9 @@
 - [x] Medidor de áudio, tempo livre, bateria, microfone, aviso de calor, guias Reels/TikTok
 - [x] Vídeos na galeria (tocar, enviar, apagar)
 
+## Próxima versão
+- [ ] Trocar o ícone pelo de recursos/icone-proximo (lente grande em fundo escuro), aprovado em 18/12
+
 ## Próximas (lista profissional de 18/12)
 - 0.6 Foto pro: histograma, zebra, contorno de foco, foco e exposição separados, prioridade de velocidade/ISO,
   Kelvin com cartão cinza, guias de corte 4:5 e 9:16
