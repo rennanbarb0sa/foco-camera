@@ -370,6 +370,43 @@ class MotorCamera(private val context: Context) {
         aplicarModo(estilo, emVideo = true, travar = false)
     }
 
+    /**
+     * Vídeo pro: [iso]/[tempoNs] nulos = exposição automática; [focoDioptria] nulo = foco automático
+     * (0 = infinito; maior = mais perto).
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    fun aplicarVideoPro(iso: Int?, tempoNs: Long?, balanco: Int, focoDioptria: Float?) {
+        val cam = camera ?: return
+        val b = CaptureRequestOptions.Builder()
+        if (iso != null && tempoNs != null) {
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, tempoNs)
+        } else {
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+        }
+        b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, balanco)
+        if (focoDioptria != null) {
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+            b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, focoDioptria)
+        } else {
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+        }
+        Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(b.build())
+    }
+
+    /** Foco mais próximo que a lente alcança, em dioptrias (0 = lente de foco fixo). */
+    @OptIn(ExperimentalCamera2Interop::class)
+    fun focoMaisProximo(): Float {
+        val info = camera?.cameraInfo ?: return 0f
+        return runCatching {
+            Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+        }.getOrNull() ?: 0f
+    }
+
+    /** Uma foto na memória, já de pé (usada no timelapse). */
+    suspend fun fotoParaTimelapse(): Bitmap = capturarBitmap().first
+
     fun lanterna(ligada: Boolean) {
         camera?.cameraControl?.enableTorch(ligada)
     }

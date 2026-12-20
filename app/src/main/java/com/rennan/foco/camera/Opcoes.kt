@@ -14,6 +14,7 @@ data class Opcoes(
     val videoQualidade: String = "UHD_30",
     val guiasRedes: Boolean = false,
     val cinema180: Boolean = true,
+    val timelapseMs: Long = 1000L,
 ) {
     fun salvar(ctx: Context) {
         ctx.getSharedPreferences(ARQUIVO, Context.MODE_PRIVATE).edit()
@@ -26,6 +27,7 @@ data class Opcoes(
             .putString("videoQualidade", videoQualidade)
             .putBoolean("guiasRedes", guiasRedes)
             .putBoolean("cinema180", cinema180)
+            .putLong("timelapseMs", timelapseMs)
             .apply()
     }
 
@@ -44,6 +46,7 @@ data class Opcoes(
                 videoQualidade = sp.getString("videoQualidade", "UHD_30") ?: "UHD_30",
                 guiasRedes = sp.getBoolean("guiasRedes", false),
                 cinema180 = sp.getBoolean("cinema180", true),
+                timelapseMs = sp.getLong("timelapseMs", 1000L),
             )
         }
     }

@@ -24,7 +24,15 @@
 - [x] Vídeos na galeria (tocar, enviar, apagar)
 
 ## Próxima versão
-- [ ] Trocar o ícone pelo de recursos/icone-proximo (lente grande em fundo escuro), aprovado em 18/12, no formato padrão da Samsung (igual aos outros ícones, tamanho cheio)
+- [x] Trocar o ícone pelo de recursos/icone-proximo (lente grande em fundo escuro), aprovado em 18/12, no formato padrão da Samsung (igual aos outros ícones, tamanho cheio)
+
+## 0.6
+- [x] Bandeja RETRATO · FOTO · VÍDEO · MAIS (toque ou deslize) e grade do MAIS
+- [x] Cápsula de zoom .6 · 1× · 2 · 3 · 5 · 10; botão de disparo grande
+- [x] Vídeo pro (ISO, velocidade, balanço, foco manual), Timelapse, Câmera lenta 2×
+- [x] Ícone novo (lente em fundo escuro)
+- 0.7: Vídeo retrato (fundo desfocado ao vivo)
+- 0.8: Foto pro (histograma, zebra, contorno de foco...)
 
 ## Próximas (lista profissional de 18/12)
 - 0.6 Foto pro: histograma, zebra, contorno de foco, foco e exposição separados, prioridade de velocidade/ISO,

@@ -1,7 +1,7 @@
-• Modo vídeo: 4K e 1080p em 24, 30 ou 60 fps (o que o aparelho aceitar), com estabilização
-• Estilos de luz no vídeo (auto, praia, sol, noite) e lanterna
-• Travar exposição, foco e cor; com "Cinema 180°" a velocidade fica no dobro do fps
-• Pausar, parar e tirar foto durante o vídeo; botão de volume e S Pen também gravam
-• Medidor do áudio, tempo livre, bateria, microfone usado e aviso de celular quente
-• Guias do Reels/TikTok (configurações → Vídeo)
-• Galeria toca os vídeos e envia em qualidade original
+• Nova bandeja de modos: RETRATO · FOTO · VÍDEO · MAIS (toque ou deslize para o lado)
+• MAIS: Noite, Praia, Sol, Pro, Câmera lenta, Timelapse e Vídeo pro
+• Cápsula de zoom .6 · 1× · 2 · 3 · 5 · 10 e botão de disparo maior
+• Vídeo pro: ISO, velocidade, balanço de branco e foco manuais durante o vídeo
+• Timelapse: 1 foto a cada 0,5 s, 1 s, 2 s ou 5 s, montado em vídeo de 30 fps
+• Câmera lenta: grava em 60 fps e toca 2× mais devagar
+• Ícone novo
