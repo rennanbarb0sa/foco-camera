@@ -307,7 +307,7 @@ class MotorCamera(private val context: Context) {
         val vc = video ?: return false
         if (gravacao != null) return false
         vc.targetRotation = rotacao
-        val nome = "FOCO_VID_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val nome = "VID_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, nome)
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
@@ -468,7 +468,7 @@ class MotorCamera(private val context: Context) {
 
     /** Tira a foto e salva direto em Imagens/Foco (arquivo original da câmera). */
     suspend fun fotografar(): Uri? = suspendCancellableCoroutine { cont ->
-        val nome = "FOCO_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val nome = "IMG_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, nome)
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")

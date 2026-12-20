@@ -51,7 +51,7 @@ object CameraLenta {
             } ?: return null
             extrator.selectTrack(trilhaVideo)
             val formato = extrator.getTrackFormat(trilhaVideo)
-            destino = novoVideo(ctx, "FOCO_LENTA_") ?: return null
+            destino = novoVideo(ctx, "VID_") ?: return null
             ctx.contentResolver.openFileDescriptor(destino!!, "rw")!!.use { pfd ->
                 val mux = MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                 if (formato.containsKey(MediaFormat.KEY_ROTATION)) mux.setOrientationHint(formato.getInteger(MediaFormat.KEY_ROTATION))
@@ -191,7 +191,7 @@ class GravadorTimelapse private constructor(
         /** Cria o gravador no tamanho certo pela orientação da primeira foto (1080×1920 ou 1920×1080). */
         fun criar(ctx: Context, primeira: Bitmap): GravadorTimelapse? = runCatching {
             val emPe = primeira.height >= primeira.width
-            val uri = novoVideo(ctx, "FOCO_TIMELAPSE_") ?: return null
+            val uri = novoVideo(ctx, "VID_") ?: return null
             val pfd = ctx.contentResolver.openFileDescriptor(uri, "rw") ?: return null
             GravadorTimelapse(ctx, uri, pfd, if (emPe) 1080 else 1920, if (emPe) 1920 else 1080)
         }.onFailure { Registro.anotar("Falha ao iniciar o timelapse: ${it.message}") }.getOrNull()

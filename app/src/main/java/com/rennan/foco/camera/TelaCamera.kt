@@ -376,7 +376,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                             trio.escura.recycle()
                             trio.clara.recycle()
                             if (final !== trio.media) trio.media.recycle()
-                            Fotos.salvarJpeg(ctx, final, "FOCO_HDR_", trio.dados).also { final.recycle() }
+                            Fotos.salvarJpeg(ctx, final, "IMG_", trio.dados).also { final.recycle() }
                         }
                     }
                 }
