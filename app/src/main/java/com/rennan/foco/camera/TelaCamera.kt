@@ -336,14 +336,6 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             } finally {
                 val uri = withContext(Dispatchers.Default) { gravador?.finalizar() }
                 gravandoTl = false
-                if (uri != null && fx != Estilo.NENHUM) {
-                    status = "Aplicando ${fx.rotulo}…"
-                    val estiloFx = fx
-                    val original = uri
-                    uri = withContext(Dispatchers.Default) {
-                        reacenderArquivo(ctx, original, estiloFx, fxIntensidade, fxData, substituir = true)
-                    } ?: original
-                }
                 if (uri != null) {
                     ultima = uri
                     carregarMiniatura(uri)
@@ -403,6 +395,14 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     uri = motor.fotografar()
                 }
 
+                if (uri != null && fx != Estilo.NENHUM) {
+                    status = "Aplicando ${fx.rotulo}…"
+                    val estiloFx = fx
+                    val original = uri
+                    uri = withContext(Dispatchers.Default) {
+                        reacenderArquivo(ctx, original, estiloFx, fxIntensidade, fxData, substituir = true)
+                    } ?: original
+                }
                 if (uri != null) {
                     ultima = uri
                     carregarMiniatura(uri)
