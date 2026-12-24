@@ -92,6 +92,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import com.rennan.foco.editor.Estilo
+import com.rennan.foco.editor.FolhaReacender
+import com.rennan.foco.editor.Reacender
+import com.rennan.foco.editor.reacenderArquivo
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rennan.foco.Atualizador
@@ -154,6 +160,10 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
 
     var opcoes by remember { mutableStateOf(Opcoes.carregar(ctx)) }
     var mostrarOpcoes by remember { mutableStateOf(false) }
+    var fx by remember { mutableStateOf(Estilo.NENHUM) }
+    var fxIntensidade by remember { mutableFloatStateOf(0.6f) }
+    var fxData by remember { mutableStateOf(true) }
+    var mostrarFx by remember { mutableStateOf(false) }
     var pronto by remember { mutableStateOf(false) }
     var modo by remember { mutableStateOf(Modo.DIA) }
     var frontal by remember { mutableStateOf(false) }
@@ -326,6 +336,14 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             } finally {
                 val uri = withContext(Dispatchers.Default) { gravador?.finalizar() }
                 gravandoTl = false
+                if (uri != null && fx != Estilo.NENHUM) {
+                    status = "Aplicando ${fx.rotulo}…"
+                    val estiloFx = fx
+                    val original = uri
+                    uri = withContext(Dispatchers.Default) {
+                        reacenderArquivo(ctx, original, estiloFx, fxIntensidade, fxData, substituir = true)
+                    } ?: original
+                }
                 if (uri != null) {
                     ultima = uri
                     carregarMiniatura(uri)
@@ -623,7 +641,18 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { visor }, modifier = Modifier.fillMaxSize())
+        // Cor do efeito ao vivo no visor (a luz no rosto entra depois do clique).
+        val matrizFx = if (emGravacao) null else Reacender.matrizPrevia(fx)
+        AndroidView(
+            factory = { visor },
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                renderEffect = if (matrizFx != null && android.os.Build.VERSION.SDK_INT >= 31) {
+                    android.graphics.RenderEffect.createColorFilterEffect(
+                        android.graphics.ColorMatrixColorFilter(matrizFx),
+                    ).asComposeRenderEffect()
+                } else null
+            },
+        )
 
         // Toque para focar, pinça para zoom.
         Box(
@@ -752,6 +781,18 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     if (usarHdr) {
                         Text("HDR", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(start = 6.dp))
                     }
+                    Text(
+                        if (fx == Estilo.NENHUM) "FX" else fx.rotulo,
+                        color = if (fx == Estilo.NENHUM) Color.White else Color.Black,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .padding(start = 10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (fx == Estilo.NENHUM) PILULA else Color.White)
+                            .clickable(enabled = !ocupado) { mostrarFx = true }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
                 }
                 IconButton(enabled = !gravando, onClick = { mostrarOpcoes = true }) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Configurações", tint = Color.White)
@@ -941,6 +982,18 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
 
     if (mostrarMais) {
         FolhaMais(modoAtual = modo, aoEscolher = { modo = it; mostrarMais = false }, fechar = { mostrarMais = false })
+    }
+
+    if (mostrarFx) {
+        FolhaReacender(
+            estilo = fx,
+            intensidade = fxIntensidade,
+            comData = fxData,
+            aoEstilo = { fx = it },
+            aoIntensidade = { fxIntensidade = it },
+            aoData = { fxData = it },
+            fechar = { mostrarFx = false },
+        )
     }
 
     if (mostrarOpcoes) {

@@ -58,10 +58,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.rennan.foco.galeria.Fotos
 import com.rennan.foco.galeria.Imagens
 import com.rennan.foco.galeria.Metadados
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -91,7 +93,13 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
     var foto by remember { mutableStateOf<Bitmap?>(null) }
     var versao by remember { mutableIntStateOf(0) }
     var ajustes by remember { mutableStateOf(Ajustes()) }
-    var aba by remember { mutableIntStateOf(0) } // 0 = ajustes, 1 = retoque
+    var aba by remember { mutableIntStateOf(0) } // 0 = ajustes, 1 = retoque, 2 = reacender
+    var estilo by remember { mutableStateOf(Estilo.NENHUM) }
+    var intensidade by remember { mutableFloatStateOf(0.6f) }
+    var comData by remember { mutableStateOf(true) }
+    var mapas by remember { mutableStateOf<Mapas?>(null) }
+    var previa by remember { mutableStateOf<Bitmap?>(null) }
+    var calculando by remember { mutableStateOf(false) }
     var controle by remember { mutableStateOf(Controle.LUZ) }
     var tamanhoPincel by remember { mutableFloatStateOf(0.03f) }
     val desfazer = remember { mutableStateListOf<Remendo>() }
@@ -111,8 +119,29 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
         if (b != null && automatico) ajustes = withContext(Dispatchers.Default) { Melhorias.automatico(b) }
     }
 
+    // Prévia do Reacender: refeita (com pequena espera) quando o estilo, a régua ou os retoques mudam.
+    LaunchedEffect(foto, estilo, intensidade, comData, versao) {
+        val b = foto ?: return@LaunchedEffect
+        if (estilo == Estilo.NENHUM) { previa = null; return@LaunchedEffect }
+        delay(120)
+        calculando = true
+        val nova = withContext(Dispatchers.Default) {
+            trava.withLock {
+                val m = mapas ?: Reacender.mapas(b).also { mapas = it }
+                val esc = min(1f, 1280f / maxOf(b.width, b.height))
+                val c = Bitmap.createScaledBitmap(b, (b.width * esc).roundToInt(), (b.height * esc).roundToInt(), true)
+                    .let { if (it === b) b.copy(Bitmap.Config.ARGB_8888, true) else it }
+                Reacender.aplicar(c, estilo, intensidade, m, comData)
+                c
+            }
+        }
+        previa = nova
+        calculando = false
+    }
+
     val atual = foto
-    val imagem = remember(atual, versao) { atual?.asImageBitmap() }
+    val mostrada = if (!comparando && previa != null) previa else atual
+    val imagem = remember(mostrada, versao) { mostrada?.asImageBitmap() }
     val filtro = remember(ajustes, comparando) {
         if (comparando) null else ColorFilter.colorMatrix(ColorMatrix(Melhorias.matriz(ajustes)))
     }
@@ -148,6 +177,10 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
                     salvando = true
                     val pontos = retoques.toList()
                     val aj = ajustes
+                    val est = estilo
+                    val inten = intensidade
+                    val dataLaranja = comData
+                    val mp = mapas
                     escopo.launch {
                         // Salva a partir da foto ORIGINAL em resolução cheia (até 50 MP), não da prévia.
                         val novo = withContext(Dispatchers.IO) {
@@ -165,6 +198,9 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
                                             (p.y * cheia.height).roundToInt(),
                                             (p.r * menor).roundToInt().coerceAtLeast(4),
                                         )
+                                    }
+                                    if (est != Estilo.NENHUM) {
+                                        Reacender.aplicar(cheia, est, inten, mp ?: Reacender.mapas(cheia), dataLaranja)
                                     }
                                     Melhorias.aplicarNoLugar(cheia, aj)
                                     // Mantém data, câmera e local da original na cópia editada.
@@ -223,6 +259,13 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
             if (imagem == null) {
                 CircularProgressIndicator(color = Color.White)
             } else {
+                if (calculando && aba == 2) {
+                    CircularProgressIndicator(
+                        Modifier.align(Alignment.TopEnd).zIndex(1f).padding(12.dp).size(18.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                }
                 Image(
                     imagem,
                     contentDescription = null,
@@ -265,6 +308,13 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
                     fontSize = 12.sp,
                     modifier = Modifier.align(Alignment.End).clickable { ajustes = Ajustes() }.padding(4.dp),
                 )
+            } else if (aba == 2) {
+                SeletorReacender(
+                    estilo, intensidade, comData,
+                    aoEstilo = { estilo = it },
+                    aoIntensidade = { intensidade = it },
+                    aoData = { comData = it },
+                )
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Toque nas imperfeições para remover", color = CINZA, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -300,7 +350,7 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
 
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
-                listOf("Ajustes", "Retoque").forEachIndexed { i, nome ->
+                listOf("Ajustes", "Retoque", "Reacender").forEachIndexed { i, nome ->
                     Text(
                         nome,
                         color = if (aba == i) Color.White else CINZA,

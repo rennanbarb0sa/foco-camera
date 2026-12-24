@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         // O número da compilação do GitHub vira o versionCode: cada versão nova é sempre maior.
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 4
-        versionName = "0.6.3"
+        versionName = "0.7.0"
         // Só o processador dos celulares atuais (como o S24): deixa o APK bem menor.
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -109,6 +109,7 @@ dependencies {
 
     // Rosto, sorriso e olhos (roda no aparelho, sem internet)
     implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     // Mão aberta (roda no aparelho, sem internet)
     implementation("com.google.mediapipe:tasks-vision:0.10.14")
 }
