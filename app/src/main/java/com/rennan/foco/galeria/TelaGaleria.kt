@@ -66,6 +66,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -88,8 +99,15 @@ private fun temPermissaoFotos(ctx: android.content.Context): Boolean = permissoe
 fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) {
     val ctx = LocalContext.current
     var todas by remember { mutableStateOf(false) }
-    var fotos by remember { mutableStateOf<List<Uri>?>(null) }
-    LaunchedEffect(todas) { fotos = withContext(Dispatchers.IO) { Registro.medir("Galeria (${if (todas) "todas" else "Foco"})") { Fotos.listar(ctx, todas) } } }
+    var itens by remember { mutableStateOf<List<ItemMidia>?>(null) }
+    // Abre na foto tocada (como antes); o botão de grade mostra todas separadas por dia.
+    var grade by remember { mutableStateOf(foco == null) }
+    var abrirEm by remember { mutableStateOf(foco) }
+    LaunchedEffect(todas) {
+        itens = withContext(Dispatchers.IO) {
+            Registro.medir("Galeria (${if (todas) "todas" else "Foco"})") { Fotos.listarItens(ctx, todas) }
+        }
+    }
 
     val pedirPermissao = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.any { it }) todas = true
@@ -101,20 +119,39 @@ fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) 
         else pedirPermissao.launch(permissoesFotos())
     }
 
-    var apagando by remember { mutableStateOf<Uri?>(null) }
-    val confirmarNoSistema = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        val uri = apagando
-        if (r.resultCode == Activity.RESULT_OK && uri != null) {
-            val restantes = fotos.orEmpty() - uri
-            if (restantes.isEmpty() && !todas) voltar() else fotos = restantes
-        }
-        apagando = null
+    fun tirar(removidas: Collection<Uri>) {
+        val restantes = itens.orEmpty().filter { it.uri !in removidas }
+        if (restantes.isEmpty() && !todas) voltar() else itens = restantes
     }
 
-    val lista = fotos
+    var apagando by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val confirmarNoSistema = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK && apagando.isNotEmpty()) tirar(apagando)
+        apagando = emptyList()
+    }
+
+    /** Apaga direto as fotos do Foco; as de outros apps vão juntas num só pedido do Android (lixeira). */
+    fun apagarVarias(uris: List<Uri>) {
+        val diretas = uris.filter { Fotos.apagar(ctx, it) }
+        if (diretas.isNotEmpty()) tirar(diretas)
+        val outras = uris - diretas.toSet()
+        if (outras.isEmpty()) return
+        val pedido = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            runCatching { android.provider.MediaStore.createTrashRequest(ctx.contentResolver, outras, true) }.getOrNull()
+        } else null
+        if (pedido != null) {
+            apagando = outras
+            confirmarNoSistema.launch(IntentSenderRequest.Builder(pedido.intentSender).build())
+        } else {
+            Toast.makeText(ctx, "Não foi possível apagar ${outras.size} item(ns)", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val listaItens = itens
+    val lista = listaItens?.map { it.uri }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when {
-            lista == null -> Unit
+            lista == null || listaItens == null -> Unit
             lista.isEmpty() -> Column(
                 Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -123,20 +160,26 @@ fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) 
                 Spacer(Modifier.height(12.dp))
                 TextButton(onClick = voltar) { Text("Voltar para a câmera") }
             }
-            else -> key(todas) {
+            grade -> GradeGaleria(
+                itens = listaItens,
+                todas = todas,
+                escolher = ::escolher,
+                voltar = voltar,
+                abrir = { abrirEm = it; grade = false },
+                apagar = ::apagarVarias,
+            )
+            else -> key(todas, abrirEm) {
                 ConteudoGaleria(
                     lista = lista,
-                    foco = foco,
+                    foco = abrirEm,
                     voltar = voltar,
                     editar = editar,
                     todas = todas,
                     escolher = ::escolher,
-                    removida = { uri ->
-                        val restantes = lista - uri
-                        if (restantes.isEmpty() && !todas) voltar() else fotos = restantes
-                    },
+                    abrirGrade = { grade = true },
+                    removida = { uri -> tirar(listOf(uri)) },
                     pedirConfirmacaoSistema = { uri, pedido ->
-                        apagando = uri
+                        apagando = listOf(uri)
                         confirmarNoSistema.launch(IntentSenderRequest.Builder(pedido.intentSender).build())
                     },
                 )
@@ -152,6 +195,177 @@ fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) 
     }
 }
 
+private val CACHE_MINI = android.util.LruCache<Uri, ImageBitmap>(240)
+
+/** Miniatura rápida do próprio Android (fotos e vídeos), guardada em memória enquanto rola. */
+@Composable
+private fun Miniatura(uri: Uri, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    var bmp by remember(uri) { mutableStateOf(CACHE_MINI.get(uri)) }
+    LaunchedEffect(uri) {
+        if (bmp == null) {
+            bmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.loadThumbnail(uri, android.util.Size(360, 360), null).asImageBitmap()
+                }.getOrNull()?.also { CACHE_MINI.put(uri, it) }
+            }
+        }
+    }
+    Box(modifier.background(Color(0xFF1C1C1E))) {
+        bmp?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+    }
+}
+
+private fun rotuloDia(data: Long): String {
+    val hoje = java.util.Calendar.getInstance()
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = data }
+    fun mesmoDia(a: java.util.Calendar, b: java.util.Calendar) =
+        a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) &&
+            a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+    val ontem = (hoje.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+    val br = java.util.Locale("pt", "BR")
+    return when {
+        mesmoDia(c, hoje) -> "Hoje"
+        mesmoDia(c, ontem) -> "Ontem"
+        c.get(java.util.Calendar.YEAR) == hoje.get(java.util.Calendar.YEAR) ->
+            java.text.SimpleDateFormat("d 'de' MMMM", br).format(java.util.Date(data))
+        else -> java.text.SimpleDateFormat("d 'de' MMMM 'de' yyyy", br).format(java.util.Date(data))
+    }
+}
+
+/** Grade de 3 colunas separada por dia. Toque abre; toque longo seleciona várias para enviar ou apagar. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun GradeGaleria(
+    itens: List<ItemMidia>,
+    todas: Boolean,
+    escolher: (Boolean) -> Unit,
+    voltar: () -> Unit,
+    abrir: (Uri) -> Unit,
+    apagar: (List<Uri>) -> Unit,
+) {
+    val selecionadas = remember { mutableStateListOf<Uri>() }
+    var enviando by remember { mutableStateOf(false) }
+    var confirmar by remember { mutableStateOf(false) }
+    val grupos = remember(itens) { itens.groupBy { rotuloDia(it.data) }.toList() }
+    val selecionando = selecionadas.isNotEmpty()
+
+    androidx.activity.compose.BackHandler(enabled = selecionando) { selecionadas.clear() }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selecionando) {
+                IconButton(onClick = { selecionadas.clear() }) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Cancelar seleção", tint = Color.White)
+                }
+                Text(
+                    if (selecionadas.size == 1) "1 selecionada" else "${selecionadas.size} selecionadas",
+                    color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                PilulaAcao("Enviar", Color(0xFF2C2C2E), Color.White) { enviando = true }
+                Spacer(Modifier.width(8.dp))
+                PilulaAcao("Apagar", Color(0xFF50201F), Color(0xFFFF8C8C)) { confirmar = true }
+            } else {
+                IconButton(onClick = voltar) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar", tint = Color.White)
+                }
+                Spacer(Modifier.weight(1f))
+                SeletorFotos(todas = todas, aoEscolher = escolher)
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(48.dp))
+            }
+        }
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+        ) {
+            grupos.forEach { (dia, doDia) ->
+                item(key = "dia-$dia", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        dia, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
+                    )
+                }
+                items(doDia.size, key = { doDia[it].uri.toString() }) { i ->
+                    val uri = doDia[i].uri
+                    val sel = uri in selecionadas
+                    Box(
+                        Modifier
+                            .aspectRatio(1f)
+                            .combinedClickable(
+                                onClick = {
+                                    if (selecionando) { if (sel) selecionadas.remove(uri) else selecionadas.add(uri) }
+                                    else abrir(uri)
+                                },
+                                onLongClick = { if (!sel) selecionadas.add(uri) },
+                                onClickLabel = "Abrir",
+                                onLongClickLabel = "Selecionar",
+                            ),
+                    ) {
+                        Miniatura(uri, Modifier.fillMaxSize())
+                        if (uri.ehVideo()) {
+                            Icon(
+                                Icons.Outlined.PlayArrow, contentDescription = "Vídeo", tint = Color.White,
+                                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(2.dp).size(16.dp),
+                            )
+                        }
+                        if (selecionando) {
+                            if (sel) Box(Modifier.fillMaxSize().border(3.dp, AZUL, RoundedCornerShape(0.dp)))
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape)
+                                    .background(if (sel) AZUL else Color.Black.copy(alpha = 0.25f))
+                                    .border(2.dp, Color.White, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (sel) Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                Spacer(Modifier.navigationBarsPadding().height(24.dp))
+            }
+        }
+    }
+
+    if (enviando) FolhaCompartilhar(uris = selecionadas.toList(), fechar = { enviando = false })
+    if (confirmar) {
+        val n = selecionadas.size
+        AlertDialog(
+            onDismissRequest = { confirmar = false },
+            title = { Text(if (n == 1) "Apagar 1 item?" else "Apagar $n itens?") },
+            text = { Text("Saem do celular. Fotos de outros apps vão para a lixeira da Galeria.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmar = false
+                    apagar(selecionadas.toList())
+                    selecionadas.clear()
+                }) { Text("Apagar", color = Color(0xFFF09595)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmar = false }) { Text("Cancelar") } },
+        )
+    }
+}
+
+private val AZUL = Color(0xFF409CFF)
+
+@Composable
+private fun PilulaAcao(texto: String, fundo: Color, cor: Color, aoTocar: () -> Unit) {
+    Text(
+        texto, color = cor, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(fundo).clickable(onClick = aoTocar)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
 @Composable
 private fun ConteudoGaleria(
     lista: List<Uri>,
@@ -160,6 +374,7 @@ private fun ConteudoGaleria(
     editar: (Uri, Boolean) -> Unit,
     todas: Boolean,
     escolher: (Boolean) -> Unit,
+    abrirGrade: () -> Unit,
     removida: (Uri) -> Unit,
     pedirConfirmacaoSistema: (Uri, android.app.PendingIntent) -> Unit,
 ) {
@@ -197,6 +412,9 @@ private fun ConteudoGaleria(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar", tint = Color.White)
                 }
                 SeletorFotos(todas = todas, aoEscolher = escolher, modifier = Modifier.align(Alignment.Center))
+                IconButton(onClick = abrirGrade, modifier = Modifier.align(Alignment.CenterEnd)) {
+                    Icon(Icons.Outlined.GridView, contentDescription = "Ver todas em grade", tint = Color.White)
+                }
             }
         }
 
@@ -273,7 +491,7 @@ private fun SeletorFotos(todas: Boolean, aoEscolher: (Boolean) -> Unit, modifier
             Text(
                 rotulo,
                 color = if (sel) Color(0xFF2C2C2A) else Color.White,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(if (sel) Color.White else Color.Transparent)

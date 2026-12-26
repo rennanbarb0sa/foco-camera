@@ -20,7 +20,10 @@ object Fotos {
     const val PASTA_VIDEO = "Movies/Foco"
 
     /** Fotos do Foco, ou todas as do celular ([todas], precisa da permissão de fotos). */
-    fun listar(ctx: Context, todas: Boolean = false): List<Uri> {
+    fun listar(ctx: Context, todas: Boolean = false): List<Uri> = listarItens(ctx, todas).map { it.uri }
+
+    /** Fotos e vídeos com a data (para separar a grade por dia). */
+    fun listarItens(ctx: Context, todas: Boolean = false): List<ItemMidia> {
         // Fotos e vídeos juntos, do mais novo para o mais antigo.
         val itens = mutableListOf<Pair<Long, Uri>>()
         fun coletar(base: Uri, pasta: String) {
@@ -42,7 +45,7 @@ object Fotos {
         }
         coletar(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, PASTA)
         coletar(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, PASTA_VIDEO)
-        return itens.sortedByDescending { it.first }.map { it.second }
+        return itens.sortedByDescending { it.first }.map { ItemMidia(it.second, it.first) }
     }
 
     /** Salva como nova foto em JPEG 100 (a original nunca é sobrescrita). */
@@ -124,4 +127,6 @@ object Favoritos {
 }
 
 /** true se o endereço é de um vídeo (e não de uma foto). */
+data class ItemMidia(val uri: Uri, val data: Long)
+
 fun Uri.ehVideo(): Boolean = toString().contains("/video/")

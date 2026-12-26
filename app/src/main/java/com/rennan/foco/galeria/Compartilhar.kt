@@ -66,10 +66,19 @@ private fun instalado(ctx: Context, pacote: String): Boolean = try {
  * Envia o arquivo ORIGINAL (JPEG 100, resolução cheia) direto para o app escolhido.
  * O Foco não comprime nada; o que cada rede faz depois, no servidor dela, foge do nosso controle.
  */
-private fun enviar(ctx: Context, uri: Uri, pacote: String) {
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = ctx.contentResolver.getType(uri) ?: "image/jpeg"
-        putExtra(Intent.EXTRA_STREAM, uri)
+private fun enviar(ctx: Context, uris: List<Uri>, pacote: String) {
+    val intent = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).apply {
+            type = ctx.contentResolver.getType(uris[0]) ?: "image/jpeg"
+            putExtra(Intent.EXTRA_STREAM, uris[0])
+        }
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            val tipos = uris.map { ctx.contentResolver.getType(it) ?: "image/jpeg" }.toSet()
+            type = tipos.singleOrNull() ?: if (tipos.all { it.startsWith("image/") }) "image/*" else "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        }
+    }.apply {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         setPackage(pacote)
     }
@@ -82,7 +91,11 @@ private fun enviar(ctx: Context, uri: Uri, pacote: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FolhaCompartilhar(uri: Uri, fechar: () -> Unit) {
+fun FolhaCompartilhar(uri: Uri, fechar: () -> Unit) = FolhaCompartilhar(listOf(uri), fechar)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FolhaCompartilhar(uris: List<Uri>, fechar: () -> Unit) {
     val ctx = LocalContext.current
     val disponiveis = remember {
         DESTINOS.mapNotNull { d -> d.pacotes.firstOrNull { instalado(ctx, it) }?.let { d to it } }
@@ -90,7 +103,7 @@ fun FolhaCompartilhar(uri: Uri, fechar: () -> Unit) {
 
     ModalBottomSheet(onDismissRequest = fechar, containerColor = Color(0xFF1C1C1E)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
-            Text("Enviar em qualidade máxima", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Text(if (uris.size > 1) "Enviar ${uris.size} itens em qualidade máxima" else "Enviar em qualidade máxima", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
             Text(
                 "Arquivo original, sem compressão do Foco",
                 color = Color(0xFF8E8E93),
@@ -107,7 +120,7 @@ fun FolhaCompartilhar(uri: Uri, fechar: () -> Unit) {
                 ) {
                     disponiveis.forEach { (destino, pacote) ->
                         ItemDestino(destino.nome, pacote) {
-                            enviar(ctx, uri, pacote)
+                            enviar(ctx, uris, pacote)
                             fechar()
                         }
                     }
@@ -147,6 +160,6 @@ private fun ItemDestino(nome: String, pacote: String, aoTocar: () -> Unit) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(nome, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
+        Text(nome, color = Color.White, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1)
     }
 }

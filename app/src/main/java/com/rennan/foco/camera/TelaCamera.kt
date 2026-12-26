@@ -96,7 +96,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import com.rennan.foco.editor.Estilo
-import com.rennan.foco.editor.FolhaReacender
+import com.rennan.foco.ui.Tema
 import com.rennan.foco.editor.Reacender
 import com.rennan.foco.editor.reacenderArquivo
 import com.rennan.foco.Tarefas
@@ -806,23 +806,32 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                                 .padding(horizontal = 12.dp, vertical = 5.dp),
                         )
                     }
-                } else Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(9.dp).clip(CircleShape).background(corPonto))
-                    if (usarHdr) {
-                        Text("HDR", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(start = 6.dp))
+                } else {
+                    // Um só indicador no topo: luz da cena + o que está ligado (HDR · efeito · timer).
+                    val partes = buildList {
+                        if (usarHdr) add("HDR")
+                        if (fx != Estilo.NENHUM) add(fx.rotulo)
+                        if (opcoes.timer > 0) add("${opcoes.timer} s")
                     }
-                    Text(
-                        if (fx == Estilo.NENHUM) "FX" else fx.rotulo,
-                        color = if (fx == Estilo.NENHUM) Color.White else Color.Black,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .padding(start = 10.dp)
+                    Row(
+                        Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (fx == Estilo.NENHUM) PILULA else Color.White)
-                            .clickable(enabled = !ocupado) { mostrarFx = true }
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                    )
+                            .background(PILULA)
+                            .clickable { mostrarFx = !mostrarFx }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(corPonto))
+                        if (partes.isNotEmpty()) {
+                            Text(
+                                partes.joinToString("  ·  "),
+                                color = Color.White,
+                                fontSize = Tema.rotulo,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                    }
                 }
                 IconButton(enabled = !gravando, onClick = { mostrarOpcoes = true }) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Configurações", tint = Color.White)
@@ -864,7 +873,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                 }
             }
             if (emVideo && !gravando && infoVideo.isNotEmpty()) {
-                Text(infoVideo, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(infoVideo, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(4.dp))
             }
             val texto = status ?: (if (alertaCalor && emGravacao) "Celular quente · grave em 1080 ou faça uma pausa" else null)
@@ -890,7 +899,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             Text(
                 "Foco ${v.nome} disponível · toque",
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -932,6 +941,18 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
             Spacer(Modifier.height(18.dp))
 
             val gravandoAlgo = gravando || gravandoTl
+            if (mostrarFx && !emGravacao && !gravandoAlgo) {
+                FitaFx(
+                    miniatura = miniatura,
+                    estilo = fx,
+                    intensidade = fxIntensidade,
+                    comData = fxData,
+                    aoEstilo = { fx = it },
+                    aoIntensidade = { fxIntensidade = it },
+                    aoData = { fxData = it },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 30.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -945,6 +966,8 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                 } else if (gravandoTl) {
                     Spacer(Modifier.size(48.dp))
                 } else {
+                    // Mesma largura do lado direito (FX + trocar), para o disparo ficar no centro.
+                    Row(Modifier.width(if (emGravacao) 48.dp else 102.dp)) {
                     Box(
                         Modifier
                             .size(48.dp)
@@ -963,6 +986,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                                 strokeWidth = 2.dp,
                             )
                         }
+                    }
                     }
                 }
 
@@ -993,7 +1017,32 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                 } else if (gravandoAlgo) {
                     Spacer(Modifier.size(48.dp))
                 } else {
-                    BotaoRedondo(Icons.Outlined.Autorenew, "Trocar câmera") { if (!religando) frontal = !frontal }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!emGravacao) {
+                            // FX ao lado do disparador: abre e fecha a fita de efeitos.
+                            Box(
+                                Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(if (mostrarFx) Color.White else Tema.superficie2)
+                                    .clickable { mostrarFx = !mostrarFx },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "FX",
+                                    color = when {
+                                        mostrarFx -> Color.Black
+                                        fx != Estilo.NENHUM -> Tema.destaque
+                                        else -> Color.White
+                                    },
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        BotaoRedondo(Icons.Outlined.Autorenew, "Trocar câmera") { if (!religando) frontal = !frontal }
+                    }
                 }
             }
 
@@ -1020,18 +1069,6 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
 
     if (mostrarMais) {
         FolhaMais(modoAtual = modo, aoEscolher = { modo = it; mostrarMais = false }, fechar = { mostrarMais = false })
-    }
-
-    if (mostrarFx) {
-        FolhaReacender(
-            estilo = fx,
-            intensidade = fxIntensidade,
-            comData = fxData,
-            aoEstilo = { fx = it },
-            aoIntensidade = { fxIntensidade = it },
-            aoData = { fxData = it },
-            fechar = { mostrarFx = false },
-        )
     }
 
     if (mostrarOpcoes) {
@@ -1078,7 +1115,7 @@ private fun PainelPro(
 @Composable
 private fun LinhaPro(rotulo: String, valor: Int, maximo: Int, aoMudar: (Int) -> Unit, cores: SliderColors) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(rotulo, color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(72.dp))
+        Text(rotulo, color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(72.dp))
         Slider(
             value = valor.toFloat(),
             onValueChange = { aoMudar(it.roundToInt()) },
@@ -1111,7 +1148,7 @@ private fun Chip(texto: String, selecionado: Boolean, aoTocar: () -> Unit) {
     Text(
         texto,
         color = if (selecionado) Color(0xFF2C2C2A) else Color.White,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         fontWeight = if (selecionado) FontWeight.Medium else FontWeight.Normal,
         modifier = Modifier
             .clip(RoundedCornerShape(50))

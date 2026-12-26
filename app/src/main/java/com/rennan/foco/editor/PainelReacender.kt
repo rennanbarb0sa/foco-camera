@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,9 +49,46 @@ fun SeletorReacender(
     aoEstilo: (Estilo) -> Unit,
     aoIntensidade: (Float) -> Unit,
     aoData: (Boolean) -> Unit,
+    miniatura: androidx.compose.ui.graphics.ImageBitmap? = null,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Row(
+        if (miniatura != null) {
+            // Cada estilo como miniatura da própria foto, com a cor dele.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Estilo.entries.forEach { e ->
+                    val sel = e == estilo
+                    Column(
+                        Modifier.width(66.dp).clip(RoundedCornerShape(14.dp)).clickable { aoEstilo(e) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        androidx.compose.foundation.Image(
+                            miniatura,
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            colorFilter = Reacender.matrizPrevia(e)?.let {
+                                androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(it))
+                            },
+                            modifier = Modifier
+                                .size(62.dp)
+                                .border(if (sel) 3.dp else 0.dp, if (sel) Color.White else Color.Transparent, RoundedCornerShape(14.dp))
+                                .padding(if (sel) 4.dp else 0.dp)
+                                .clip(RoundedCornerShape(11.dp)),
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            e.rotulo.substringBefore(' '),
+                            color = if (sel) Color.White else CINZA_R,
+                            fontSize = 12.sp,
+                            fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        } else Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

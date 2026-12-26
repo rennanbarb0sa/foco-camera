@@ -204,7 +204,7 @@ private fun ChipPro(texto: String, sel: Boolean, aoTocar: () -> Unit) {
     Text(
         texto,
         color = if (sel) Color(0xFF2C2C2A) else Color.White,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(if (sel) Color.White.copy(alpha = 0.92f) else VEU)
@@ -242,7 +242,7 @@ fun PainelVideoPro(
         }
         if (!focoAuto && focoMax > 0f) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (foco < 0.05f) "∞" else "%.1f m".format(1f / foco).replace('.', ','), color = Color.White, fontSize = 11.sp,
+                Text(if (foco < 0.05f) "∞" else "%.1f m".format(1f / foco).replace('.', ','), color = Color.White, fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace, modifier = Modifier.width(64.dp))
                 Slider(value = foco, onValueChange = aoFoco, valueRange = 0f..focoMax, colors = cores, modifier = Modifier.weight(1f))
             }
@@ -262,7 +262,7 @@ private fun LinhaSlider(
     cores: androidx.compose.material3.SliderColors,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(rotulo, color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(64.dp))
+        Text(rotulo, color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(64.dp))
         Slider(
             value = valor.toFloat(),
             onValueChange = { aoMudar(it.roundToInt()) },

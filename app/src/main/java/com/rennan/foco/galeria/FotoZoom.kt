@@ -153,7 +153,7 @@ fun FotoZoom(uri: Uri, aoTocar: () -> Unit, aoAmpliar: (Boolean) -> Unit) {
             Text(
                 "%.1fx".format(escala).replace('.', ','),
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()

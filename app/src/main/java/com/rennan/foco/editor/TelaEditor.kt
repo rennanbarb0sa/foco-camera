@@ -139,6 +139,14 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
         calculando = false
     }
 
+    // Miniatura pequena da foto para mostrar cada estilo (só a cor; a luz no rosto aparece na prévia grande).
+    val miniaturaEstilos = remember(foto) {
+        foto?.let { b ->
+            val lado = 200f / maxOf(b.width, b.height)
+            Bitmap.createScaledBitmap(b, (b.width * lado).roundToInt().coerceAtLeast(1), (b.height * lado).roundToInt().coerceAtLeast(1), true).asImageBitmap()
+        }
+    }
+
     val atual = foto
     val mostrada = if (!comparando && previa != null) previa else atual
     val imagem = remember(mostrada, versao) { mostrada?.asImageBitmap() }
@@ -292,7 +300,7 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
                                 fontSize = 13.sp,
                                 fontWeight = if (c == controle) FontWeight.Medium else FontWeight.Normal,
                             )
-                            Text(if (v > 0) "+$v" else "$v", color = CINZA, fontSize = 11.sp)
+                            Text(if (v > 0) "+$v" else "$v", color = CINZA, fontSize = 12.sp)
                         }
                     }
                 }
@@ -314,6 +322,7 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
                     aoEstilo = { estilo = it },
                     aoIntensidade = { intensidade = it },
                     aoData = { comData = it },
+                    miniatura = miniaturaEstilos,
                 )
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -348,16 +357,32 @@ fun TelaEditor(uri: Uri, automatico: Boolean, fechar: (Uri?) -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
+            Spacer(Modifier.height(12.dp))
+            // Abas como controle segmentado no rodapé.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF1C1C1E))
+                    .padding(3.dp),
+            ) {
                 listOf("Ajustes", "Retoque", "Reacender").forEachIndexed { i, nome ->
-                    Text(
-                        nome,
-                        color = if (aba == i) Color.White else CINZA,
-                        fontWeight = if (aba == i) FontWeight.Medium else FontWeight.Normal,
-                        fontSize = 14.sp,
-                        modifier = Modifier.clickable { aba = i }.padding(8.dp),
-                    )
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (aba == i) Color(0xFF2C2C2E) else Color.Transparent)
+                            .clickable { aba = i }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            nome,
+                            color = if (aba == i) Color.White else CINZA,
+                            fontWeight = if (aba == i) FontWeight.SemiBold else FontWeight.Normal,
+                            fontSize = 14.sp,
+                        )
+                    }
                 }
             }
         }
