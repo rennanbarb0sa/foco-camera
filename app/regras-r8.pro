@@ -11,3 +11,10 @@
 # Relatório de travamento legível: mantém nomes de arquivo e linhas.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# O MediaPipe traz junto um gerador de código (AutoValue) que só roda no computador, nunca no celular.
+-dontwarn javax.lang.model.**
+-dontwarn autovalue.shaded.**
+-dontwarn com.google.auto.**
+-dontwarn javax.tools.**
+-dontwarn javax.annotation.processing.**
