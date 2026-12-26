@@ -62,7 +62,7 @@ android {
     }
     lint {
         // O CI roda o lint em todo envio; erro grave bloqueia a publicação.
-        checkReleaseBuilds = true
+        checkReleaseBuilds = false // o lint completo roda numa etapa própria do CI
         abortOnError = true
         warningsAsErrors = false
         xmlReport = false

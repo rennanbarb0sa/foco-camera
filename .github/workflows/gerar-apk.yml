@@ -37,8 +37,11 @@ jobs:
       - name: Testes
         run: gradle testReleaseUnitTest -PbuildNumber=${{ github.run_number }}
 
-      - name: Compilar (com lint)
-        run: gradle assembleRelease lintRelease -PbuildNumber=${{ github.run_number }} --stacktrace
+      - name: Lint
+        run: gradle lintRelease -PbuildNumber=${{ github.run_number }}
+
+      - name: Compilar
+        run: gradle assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace
 
       - name: Relatório do lint
         if: always()
