@@ -1,5 +1,6 @@
 package com.rennan.foco.galeria
 
+import com.rennan.foco.Registro
 import android.net.Uri
 import android.Manifest
 import android.app.Activity
