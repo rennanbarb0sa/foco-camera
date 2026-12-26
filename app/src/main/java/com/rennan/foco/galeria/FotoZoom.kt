@@ -24,7 +24,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,10 +60,8 @@ fun FotoZoom(uri: Uri, aoTocar: () -> Unit, aoAmpliar: (Boolean) -> Unit) {
     var desloc by remember { mutableStateOf(Offset.Zero) }
     var area by remember { mutableStateOf(IntSize.Zero) }
 
-    val leve by produceState<ImageBitmap?>(null, uri) {
-        val carregada = withContext(Dispatchers.IO) { Imagens.carregar(ctx, uri, 2560)?.asImageBitmap() }
-        value = carregada
-    }
+    var leve by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(uri) { leve = withContext(Dispatchers.IO) { Imagens.carregar(ctx, uri, 2560)?.asImageBitmap() } }
     var detalhada by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
     val ampliada = escala > 1.01f
 

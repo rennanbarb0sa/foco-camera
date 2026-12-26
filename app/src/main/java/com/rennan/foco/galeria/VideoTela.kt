@@ -22,7 +22,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,7 +41,8 @@ import kotlinx.coroutines.withContext
 fun VideoTela(uri: Uri, ativo: Boolean, aoTocar: () -> Unit) {
     val ctx = LocalContext.current
     var tocando by remember(uri) { mutableStateOf(false) }
-    val duracao by produceState("", uri) {
+    var duracao by remember(uri) { mutableStateOf("") }
+    LaunchedEffect(uri) {
         val texto = withContext(Dispatchers.IO) {
             runCatching {
                 MediaMetadataRetriever().run {
@@ -54,7 +54,7 @@ fun VideoTela(uri: Uri, ativo: Boolean, aoTocar: () -> Unit) {
                 }
             }.getOrDefault("")
         }
-        value = texto
+        duracao = texto
     }
     val player = remember(uri) {
         VideoView(ctx).apply {
