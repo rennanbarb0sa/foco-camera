@@ -71,13 +71,14 @@ jobs:
           path: Foco-*.apk
 
       # Cada versão fica salva em Releases; o app procura a mais nova aqui para se atualizar.
-      # Versões em construção ("-dev") geram só o APK de teste; não aparecem como atualização no app.
+      # Versões em construção ("-dev") saem como pré-lançamento: dá para baixar e testar,
+      # mas o app não oferece como atualização (ele só olha a versão "latest").
       - name: Publicar em Releases
-        if: ${{ !contains(env.VERSAO, '-dev') }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSAO }}-build${{ github.run_number }}
           name: Foco ${{ env.VERSAO }} (build ${{ github.run_number }})
           body_path: NOVIDADES.md
           files: Foco-*.apk
-          make_latest: true
+          prerelease: ${{ contains(env.VERSAO, '-dev') }}
+          make_latest: ${{ !contains(env.VERSAO, '-dev') }}
