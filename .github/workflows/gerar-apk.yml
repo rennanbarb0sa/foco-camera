@@ -40,6 +40,10 @@ jobs:
       - name: Lint
         run: gradle lintRelease -PbuildNumber=${{ github.run_number }}
 
+      - name: Mostrar erros do lint
+        if: failure()
+        run: cat app/build/intermediates/lint_intermediate_text_report/release/lintReportRelease/lint-results-release.txt || true
+
       - name: Compilar
         run: gradle assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace
 
