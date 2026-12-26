@@ -39,7 +39,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: tira do APK o código que o app não usa (ícones, partes das bibliotecas).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "regras-r8.pro")
             signingConfig = if (chave.exists()) signingConfigs.getByName("foco") else signingConfigs.getByName("debug")
         }
     }
