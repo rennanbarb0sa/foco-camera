@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
@@ -98,6 +99,7 @@ import com.rennan.foco.editor.Estilo
 import com.rennan.foco.editor.FolhaReacender
 import com.rennan.foco.editor.Reacender
 import com.rennan.foco.editor.reacenderArquivo
+import com.rennan.foco.Tarefas
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rennan.foco.Atualizador
@@ -218,6 +220,7 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
     var novaVersao by remember { mutableStateOf<VersaoNova?>(null) }
     var mostrarAtualizacao by remember { mutableStateOf(false) }
     var aviso by remember { mutableStateOf<String?>(null) }
+    var processando by remember { mutableIntStateOf(0) }
     // Modo seguro: se o app fechou com erro da última vez, abre sem extensões da Samsung e sem análise.
     val modoSeguro = remember { Registro.travouNaUltimaVez(ctx) }
     val tempos = remember { LongArray(3) } // 0 foco manual · 1 foco no rosto · 2 disparo automático
@@ -376,37 +379,64 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
 
                 clarao = true
                 var uri: Uri? = null
+                var trioHdr: TrioHdr? = null
                 if (usarHdr) {
                     status = "HDR · segure firme"
-                    val trio = motor.capturarTrioHdr()
-                    if (trio != null) {
-                        status = "Juntando HDR…"
-                        uri = withContext(Dispatchers.Default) {
-                            val final = Hdr.fundir(trio.escura, trio.media, trio.clara)
-                            trio.escura.recycle()
-                            trio.clara.recycle()
-                            if (final !== trio.media) trio.media.recycle()
-                            Fotos.salvarJpeg(ctx, final, "IMG_", trio.dados).also { final.recycle() }
-                        }
-                    }
+                    trioHdr = motor.capturarTrioHdr()
                 }
-                if (uri == null) {
+                if (trioHdr == null) {
                     status = if (modo == Modo.NOITE || motor.extensaoAtiva) "Capturando…" else null
                     uri = motor.fotografar()
                 }
+                status = null
 
-                if (uri != null && fx != Estilo.NENHUM) {
-                    status = "Aplicando ${fx.rotulo}…"
-                    val estiloFx = fx
-                    val original = uri
-                    uri = withContext(Dispatchers.Default) {
-                        reacenderArquivo(ctx, original, estiloFx, fxIntensidade, fxData, substituir = true)
-                    } ?: original
-                }
-                if (uri != null) {
+                val estiloFx = fx
+                val intensidadeFx = fxIntensidade
+                val dataFx = fxData
+                val trio = trioHdr
+                if (trio != null || (uri != null && estiloFx != Estilo.NENHUM)) {
+                    // A câmera fica livre na hora; HDR e efeito terminam em segundo plano
+                    // (anel girando na miniatura). Se algo falhar, a foto original continua salva.
+                    val base = uri
+                    if (base != null) {
+                        ultima = base
+                        carregarMiniatura(base)
+                    }
+                    processando++
+                    Tarefas.executar("foto") {
+                        var r: Uri? = base
+                        try {
+                            if (trio != null) {
+                                r = Registro.medir("HDR") {
+                                    val final = Hdr.fundir(trio.escura, trio.media, trio.clara)
+                                    trio.escura.recycle()
+                                    trio.clara.recycle()
+                                    if (final !== trio.media) trio.media.recycle()
+                                    Fotos.salvarJpeg(ctx, final, "IMG_", trio.dados).also { final.recycle() }
+                                }
+                            }
+                            val atual = r
+                            if (atual != null && estiloFx != Estilo.NENHUM) {
+                                r = Registro.medir("FX ${estiloFx.rotulo}") {
+                                    reacenderArquivo(ctx, atual, estiloFx, intensidadeFx, dataFx, substituir = true)
+                                } ?: atual
+                            }
+                        } finally {
+                            val pronto = r
+                            withContext(Dispatchers.Main) {
+                                processando--
+                                if (pronto != null) {
+                                    ultima = pronto
+                                    carregarMiniatura(pronto)
+                                } else {
+                                    aviso = "Não foi possível salvar"
+                                }
+                            }
+                        }
+                    }
+                } else if (uri != null) {
                     ultima = uri
                     carregarMiniatura(uri)
-                    status = null
                 } else {
                     status = "Não foi possível salvar"
                     delay(1500)
@@ -924,6 +954,14 @@ private fun Visor(abrirGaleria: (Uri?) -> Unit) {
                     ) {
                         miniatura?.let {
                             Image(it, contentDescription = "Última foto", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        }
+                        if (processando > 0) {
+                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+                            CircularProgressIndicator(
+                                Modifier.fillMaxSize().padding(4.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                            )
                         }
                     }
                 }

@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         // O número da compilação do GitHub vira o versionCode: cada versão nova é sempre maior.
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 4
-        versionName = "0.7.0"
+        versionName = "1.0.0-dev"
         // Só o processador dos celulares atuais (como o S24): deixa o APK bem menor.
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -61,8 +61,12 @@ android {
         }
     }
     lint {
-        checkReleaseBuilds = false
-        abortOnError = false
+        // O CI roda o lint em todo envio; erro grave bloqueia a publicação.
+        checkReleaseBuilds = true
+        abortOnError = true
+        warningsAsErrors = false
+        xmlReport = false
+        htmlReport = true
     }
     androidResources {
         noCompress += "task"
@@ -112,4 +116,6 @@ dependencies {
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     // Mão aberta (roda no aparelho, sem internet)
     implementation("com.google.mediapipe:tasks-vision:0.10.14")
+
+    testImplementation("junit:junit:4.13.2")
 }

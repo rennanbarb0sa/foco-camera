@@ -1,6 +1,9 @@
 package com.rennan.foco
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import java.security.MessageDigest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -13,7 +16,24 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** Versão publicada nos Releases do GitHub. */
-data class VersaoNova(val nome: String, val build: Int, val notas: String, val urlApk: String)
+data class VersaoNova(
+    val nome: String,
+    val build: Int,
+    val notas: String,
+    val urlApk: String,
+    val tamanho: Long = 0,
+    /** SHA-256 do APK publicado pelo GitHub, para conferir se o download chegou inteiro e é o mesmo arquivo. */
+    val sha256: String? = null,
+)
+
+/** Lê "v1.0.0-build20" → ("1.0.0", 20). */
+fun lerTag(tag: String): Pair<String, Int>? {
+    val m = Regex("""v?([\d.]+)-build(\d+)""").find(tag) ?: return null
+    return m.groupValues[1] to (m.groupValues[2].toIntOrNull() ?: return null)
+}
+
+/** Converte bytes em hexadecimal minúsculo. */
+fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
 /**
  * Atualização pelo próprio app: procura a versão mais nova nos Releases do repositório,
@@ -31,21 +51,28 @@ object Atualizador {
             }
             val json = JSONObject(conexao.inputStream.use { it.readBytes().decodeToString() })
             val tag = json.getString("tag_name")
-            val partes = Regex("""v?([\d.]+)-build(\d+)""").find(tag) ?: return@runCatching null
-            val build = partes.groupValues[2].toInt()
+            val (nome, build) = lerTag(tag) ?: return@runCatching null
             if (build <= BuildConfig.VERSION_CODE) return@runCatching null
 
             val arquivos = json.getJSONArray("assets")
             var url: String? = null
+            var tamanho = 0L
+            var sha: String? = null
             for (i in 0 until arquivos.length()) {
                 val a = arquivos.getJSONObject(i)
-                if (a.getString("name").endsWith(".apk")) url = a.getString("browser_download_url")
+                if (a.getString("name").endsWith(".apk")) {
+                    url = a.getString("browser_download_url")
+                    tamanho = a.optLong("size", 0)
+                    sha = a.optString("digest", "").removePrefix("sha256:").lowercase().takeIf { it.length == 64 }
+                }
             }
             VersaoNova(
-                nome = partes.groupValues[1],
+                nome = nome,
                 build = build,
                 notas = json.optString("body", "").trim(),
                 urlApk = url ?: return@runCatching null,
+                tamanho = tamanho,
+                sha256 = sha,
             )
         }.onFailure { Registro.anotar("Falha ao procurar atualização: ${it.message}") }.getOrNull()
     }
@@ -64,6 +91,7 @@ object Atualizador {
                 readTimeout = 20000
             }
             val total = conexao.contentLengthLong
+            val resumo = MessageDigest.getInstance("SHA-256")
             conexao.inputStream.use { entrada ->
                 destino.outputStream().use { saida ->
                     val buffer = ByteArray(64 * 1024)
@@ -72,14 +100,33 @@ object Atualizador {
                         val n = entrada.read(buffer)
                         if (n < 0) break
                         saida.write(buffer, 0, n)
+                        resumo.update(buffer, 0, n)
                         lido += n
                         if (total > 0) progresso(lido.toFloat() / total)
                     }
                 }
             }
+            // Confere tamanho e SHA-256: arquivo cortado ou trocado no caminho não é instalado.
+            if (v.tamanho > 0 && destino.length() != v.tamanho) {
+                destino.delete()
+                error("tamanho diferente (${destino.length()} de ${v.tamanho} bytes)")
+            }
+            val calculado = hex(resumo.digest())
+            if (v.sha256 != null && calculado != v.sha256) {
+                destino.delete()
+                error("SHA-256 não confere")
+            }
+            Registro.anotar("Atualização ${v.nome} baixada e conferida (sha256 ${calculado.take(12)}…)")
             destino
         }.onFailure { Registro.anotar("Falha ao baixar atualização: ${it.message}") }.getOrNull()
     }
+
+    /** true se a conexão atual é cobrada por uso (dados móveis), para avisar antes de baixar. */
+    fun usaDadosMoveis(ctx: Context): Boolean = runCatching {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val cap = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        !cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }.getOrDefault(false)
 
     /** O Android exige que você permita, uma vez, que o Foco instale apps. */
     fun podeInstalar(ctx: Context): Boolean = ctx.packageManager.canRequestPackageInstalls()

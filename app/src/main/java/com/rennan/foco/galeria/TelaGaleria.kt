@@ -88,7 +88,7 @@ fun TelaGaleria(foco: Uri?, voltar: () -> Unit, editar: (Uri, Boolean) -> Unit) 
     val ctx = LocalContext.current
     var todas by remember { mutableStateOf(false) }
     var fotos by remember { mutableStateOf<List<Uri>?>(null) }
-    LaunchedEffect(todas) { fotos = withContext(Dispatchers.IO) { Fotos.listar(ctx, todas) } }
+    LaunchedEffect(todas) { fotos = withContext(Dispatchers.IO) { Registro.medir("Galeria (${if (todas) "todas" else "Foco"})") { Fotos.listar(ctx, todas) } } }
 
     val pedirPermissao = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.any { it }) todas = true

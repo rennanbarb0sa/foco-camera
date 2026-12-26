@@ -41,6 +41,16 @@ object Registro {
         }
     }
 
+    /** Mede quanto tempo um trabalho leva e anota no relatório (ex.: "Tempo · HDR: 2140 ms"). */
+    inline fun <T> medir(nome: String, bloco: () -> T): T {
+        val inicio = System.nanoTime()
+        try {
+            return bloco()
+        } finally {
+            anotar("Tempo · $nome: ${(System.nanoTime() - inicio) / 1_000_000} ms")
+        }
+    }
+
     /** true se o app fechou com erro na última vez (e limpa o aviso). */
     fun travouNaUltimaVez(ctx: Context): Boolean {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

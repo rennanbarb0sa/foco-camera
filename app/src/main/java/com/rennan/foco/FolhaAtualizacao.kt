@@ -56,7 +56,7 @@ fun FolhaAtualizacao(versao: VersaoNova, fechar: () -> Unit) {
             if (apk != null) {
                 Atualizador.instalar(ctx, apk)
             } else {
-                mensagem = "Não foi possível baixar. Confira a internet e tente de novo."
+                mensagem = "Não foi possível baixar ou o arquivo chegou incompleto. Tente de novo."
             }
         }
     }
@@ -64,7 +64,16 @@ fun FolhaAtualizacao(versao: VersaoNova, fechar: () -> Unit) {
     ModalBottomSheet(onDismissRequest = fechar, containerColor = Color(0xFF1C1C1E)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
             Text("Foco ${versao.nome}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Text("Você está na ${BuildConfig.VERSION_NAME}", color = CINZA, fontSize = 13.sp)
+            val mb = if (versao.tamanho > 0) " · ${versao.tamanho / 1_048_576} MB" else ""
+            Text("Você está na ${BuildConfig.VERSION_NAME}$mb", color = CINZA, fontSize = 13.sp)
+            if (Atualizador.usaDadosMoveis(ctx)) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Você está nos dados móveis. Se puder, use o Wi-Fi.",
+                    color = Color(0xFFEF9F27),
+                    fontSize = 12.sp,
+                )
+            }
 
             if (versao.notas.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))

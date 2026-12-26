@@ -34,14 +34,28 @@ jobs:
           fi
           openssl enc -d -aes-256-cbc -pbkdf2 -in assinatura/foco.jks.enc -out app/foco.jks -pass env:FOCO_SENHA
 
-      - name: Compilar
-        run: gradle assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace
+      - name: Testes
+        run: gradle testReleaseUnitTest -PbuildNumber=${{ github.run_number }}
+
+      - name: Compilar (com lint)
+        run: gradle assembleRelease lintRelease -PbuildNumber=${{ github.run_number }} --stacktrace
+
+      - name: Relatório do lint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint
+          path: app/build/reports/lint-results-release.html
+          if-no-files-found: ignore
 
       - name: Nomear o APK com a versão
         run: |
           VERSAO=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
           echo "VERSAO=$VERSAO" >> "$GITHUB_ENV"
           cp app/build/outputs/apk/release/app-release.apk "Foco-$VERSAO.apk"
+          echo "### Maiores partes do APK" >> "$GITHUB_STEP_SUMMARY"
+          unzip -l "Foco-$VERSAO.apk" | sort -k1 -n -r | head -12 | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+          unzip -l "Foco-$VERSAO.apk" | sort -k1 -n -r | head -12
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
@@ -50,7 +64,9 @@ jobs:
           path: Foco-*.apk
 
       # Cada versão fica salva em Releases; o app procura a mais nova aqui para se atualizar.
+      # Versões em construção ("-dev") geram só o APK de teste; não aparecem como atualização no app.
       - name: Publicar em Releases
+        if: ${{ !contains(env.VERSAO, '-dev') }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSAO }}-build${{ github.run_number }}
