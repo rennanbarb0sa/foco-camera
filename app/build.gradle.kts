@@ -67,6 +67,8 @@ android {
         warningsAsErrors = false
         xmlReport = false
         htmlReport = true
+        textReport = true
+        textOutput = file("stdout")
     }
     androidResources {
         noCompress += "task"
