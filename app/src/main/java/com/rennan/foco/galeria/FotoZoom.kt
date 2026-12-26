@@ -62,7 +62,8 @@ fun FotoZoom(uri: Uri, aoTocar: () -> Unit, aoAmpliar: (Boolean) -> Unit) {
     var area by remember { mutableStateOf(IntSize.Zero) }
 
     val leve by produceState<ImageBitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) { Imagens.carregar(ctx, uri, 2560)?.asImageBitmap() }
+        val carregada = withContext(Dispatchers.IO) { Imagens.carregar(ctx, uri, 2560)?.asImageBitmap() }
+        value = carregada
     }
     var detalhada by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
     val ampliada = escala > 1.01f

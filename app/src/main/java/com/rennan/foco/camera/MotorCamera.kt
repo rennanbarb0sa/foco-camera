@@ -231,6 +231,7 @@ class MotorCamera(private val context: Context) {
     // ---------------------------------------------------------------- VÍDEO
 
     /** Qualidades de vídeo que a câmera realmente aceita (resolução + quadros por segundo). */
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.core.ExperimentalCameraInfo::class])
     fun qualidadesSuportadas(frontal: Boolean): List<QualidadeVideo> {
         val p = provedor ?: return listOf(QualidadeVideo.FHD_30)
         val seletor = if (frontal) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
@@ -247,6 +248,7 @@ class MotorCamera(private val context: Context) {
      * Liga a câmera para vídeo. Tenta, nesta ordem: vídeo + foto durante o vídeo com estabilização;
      * só vídeo; e por fim sem fixar os quadros por segundo.
      */
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.core.ExperimentalCameraInfo::class])
     fun vincularVideo(dono: LifecycleOwner, frontal: Boolean, q: QualidadeVideo) {
         val p = provedor ?: return
         val seletor = if (frontal) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA

@@ -43,7 +43,7 @@ fun VideoTela(uri: Uri, ativo: Boolean, aoTocar: () -> Unit) {
     val ctx = LocalContext.current
     var tocando by remember(uri) { mutableStateOf(false) }
     val duracao by produceState("", uri) {
-        value = withContext(Dispatchers.IO) {
+        val texto = withContext(Dispatchers.IO) {
             runCatching {
                 MediaMetadataRetriever().run {
                     setDataSource(ctx, uri)
@@ -54,6 +54,7 @@ fun VideoTela(uri: Uri, ativo: Boolean, aoTocar: () -> Unit) {
                 }
             }.getOrDefault("")
         }
+        value = texto
     }
     val player = remember(uri) {
         VideoView(ctx).apply {

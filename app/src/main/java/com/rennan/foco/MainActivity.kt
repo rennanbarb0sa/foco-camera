@@ -39,6 +39,8 @@ private val TECLAS_DISPARO = setOf(
 
 class MainActivity : ComponentActivity() {
 
+    // Falso alarme conhecido do lint: sobrescrever dispatchKeyEvent é público e permitido.
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (Teclas.ativo && event.keyCode in TECLAS_DISPARO) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
